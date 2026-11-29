@@ -59,7 +59,7 @@ ignore_missing_imports = true
 # transformers ships no usable type information either way. They are imported
 # lazily, inside functions, so type checking stays meaningful.
 [[tool.mypy.overrides]]
-module = ["transformers.*", "torch.*"]
+module = ["transformers.*", "torch.*", "sklearn.*"]
 ignore_missing_imports = true
 
 # The optional LLM extras (requirements-llm.txt) are likewise absent in CI and

@@ -1,0 +1,16 @@
+# SignalForge — optional training extras (Hugging Face roadmap, Phase 2+).
+#
+# Deliberately NOT installed by `make setup` or CI: torch is ~2 GB and the
+# test suite must stay offline and fast. Install only to train or run a
+# fine-tuned model locally:
+#
+#   pip install -r backend/requirements-train.txt
+#
+# Pins match backend/requirements-ml.txt, which explains why torch is held at
+# 2.2.x and numpy below 2: the wheel index available here tops out at torch
+# 2.2.2, and torch 2.2 was built against the numpy 1.x C ABI.
+
+torch>=2.2,<2.3
+transformers>=4.40,<5
+numpy<2
+scikit-learn>=1.4

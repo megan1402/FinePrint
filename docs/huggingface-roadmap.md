@@ -390,19 +390,29 @@ The rubric now defines both classes and adds a one-label-per-passage rule
 **Also written:** [`missing-categories.md`](missing-categories.md) and
 [`test-set-strategy.md`](test-set-strategy.md).
 
-### Phase 2 — Binary Hugging Face classifier
+### Phase 2 — Binary Hugging Face classifier ✅ COMPLETE
 
-**Tasks**
-1. `dataset.py` — load `train.jsonl` / `validation.jsonl`, tokenise, encode.
-2. `train.py` — DistilBERT and FinBERT, 5 epochs, early stopping on validation F1.
-3. Replace FinBERT's 3-way sentiment head with a binary head.
-4. `predict.py` — local inference.
-5. TF-IDF logistic regression baseline for comparison.
+**Built:** `dataset.py`, `crossval.py`, `metrics.py`, `tfidf.py`, `train.py`,
+`compare_binary.py`, `tests/test_training.py`.
 
-**Acceptance:** binary F1 ≥ 0.90 on validation for at least one model, and a
-comparison table against the TF-IDF baseline.
+**Result** (see [`binary-comparison.md`](binary-comparison.md)):
 
-**Effort:** 2–3 days.
+| model | F1 | PR AUC |
+|---|---|---|
+| TF-IDF + logistic regression | 0.605 ± 0.189 | 0.699 ± 0.204 |
+| FinBERT (binary head) | 0.656 ± 0.098 | 0.685 ± 0.164 |
+| DistilBERT (binary head) | 0.599 ± 0.090 | 0.737 ± 0.115 |
+
+**Acceptance not met.** The target was F1 ≥ 0.90; the best is 0.656. The
+differences between models are smaller than the fold variance, so no model is
+clearly best.
+
+**Why:** 48 positives is too few. The task also requires distinguishing dated
+from undated and current from historical, which bag-of-words and small encoders
+both struggle with.
+
+**Recommendation:** expand the dataset before choosing a model. Re-run at 150+
+positives.
 
 ### Phase 3 — Investigate missing event categories
 

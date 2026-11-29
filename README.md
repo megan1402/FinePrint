@@ -64,6 +64,7 @@ make study-all      # benchmark-adjusted, clustered, null-compared
 | `make split-dataset` | Split it into train and validation, grouped |
 | `make review-dataset` | Review the flagged rows in the consolidated dataset |
 | `make review-status` | Show how far through the review queue you are |
+| `make compare-binary` | Cross-validate the binary classifiers (needs requirements-train) |
 
 ## Layout
 
@@ -91,6 +92,7 @@ inside `backend/` (`python -m app.ingestion.market`). The `Makefile` handles thi
 | [`docs/huggingface-roadmap.md`](docs/huggingface-roadmap.md) | Plan for the supervised transformer system |
 | [`docs/missing-categories.md`](docs/missing-categories.md) | Why four event classes have no examples |
 | [`docs/test-set-strategy.md`](docs/test-set-strategy.md) | How the fresh test set will be built |
+| [`docs/binary-comparison.md`](docs/binary-comparison.md) | TF-IDF vs FinBERT vs DistilBERT, cross-validated |
 
 ## Optional extras
 
