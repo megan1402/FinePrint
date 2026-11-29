@@ -39,3 +39,9 @@ htmlcov/
 # Track the folder itself but ignore its (potentially large) contents.
 data/*
 !data/.gitkeep
+
+# --- Trained model checkpoints ---
+# Weights are large and reproducible from the training config, which *is*
+# tracked. See docs/huggingface-roadmap.md section 6.
+models/*
+!models/.gitkeep

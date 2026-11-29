@@ -57,7 +57,7 @@ DEFAULT_OUTPUT_DIR: Final[Path] = (
 #: and heading rules. Labels written before it may contradict the current
 #: rubric. See ``docs/methodology.md`` and ``PROMPT_VERSION`` in
 #: :mod:`app.annotation.prompt`.
-CURRENT_RUBRIC_VERSION: Final[str] = "2026-11-22.2"
+CURRENT_RUBRIC_VERSION: Final[str] = "2026-11-29.1"
 
 #: Files whose labels predate :data:`CURRENT_RUBRIC_VERSION`. Every label in
 #: them is flagged for review, not just the ones that visibly conflict.

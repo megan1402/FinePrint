@@ -28,7 +28,11 @@ from app.evaluation.gold import GoldSnippet
 #: 2026-11-22.2 adds the undated-event, unclosed-transaction and heading rules
 #: to the rubric, after Phase 1 showed the model applying the rubric where it
 #: was silent.
-PROMPT_VERSION: Final[str] = "2026-11-22.2"
+#:
+#: 2026-11-29.1 adds explicit class definitions for ``restructuring`` and
+#: ``management_change``, and the one-label-per-passage rule, after the dataset
+#: audit found the same sentence labelled both ways.
+PROMPT_VERSION: Final[str] = "2026-11-29.1"
 
 #: The rubric the prompt embeds. Read at build time so the LLM and the human
 #: annotator cannot drift apart.

@@ -380,8 +380,15 @@ one passes.
 **Acceptance:** met. 621 tests pass, lint and typecheck clean, original fixtures
 unmodified.
 
-**Blocker for Phase 2:** the 7 contradictions and 178 pre-rubric labels need
-human review before training.
+**Blocker for Phase 2:** 178 rows need human review before training. The
+review tooling is built (`make review-dataset`); the review itself is not done.
+
+**Resolved since Phase 1:** the restructuring / management_change ambiguity.
+The rubric now defines both classes and adds a one-label-per-passage rule
+(`2026-11-29.1`).
+
+**Also written:** [`missing-categories.md`](missing-categories.md) and
+[`test-set-strategy.md`](test-set-strategy.md).
 
 ### Phase 2 — Binary Hugging Face classifier
 
@@ -437,17 +444,21 @@ the false-rejection rate.
 
 ### Phase 6 — Independent evaluation
 
+**Strategy written:** [`test-set-strategy.md`](test-set-strategy.md).
+
 **Tasks**
-1. Collect filings for issuers not in any labelled file (see
-   [`dataset-audit.md`](dataset-audit.md) §9 — only NFLX and NKE qualify today).
-2. Label with the frozen rubric.
-3. Freeze model, thresholds and inference configuration.
-4. Report end-to-end performance including per-stage errors.
+1. Collect 12 issuers across under-represented sectors (financials, industrials,
+   energy, healthcare, telecoms, retail).
+2. Draw a representative passage sample and a separate enriched challenge
+   sample. Never combine their metrics.
+3. Label with the frozen rubric `2026-11-29.1`.
+4. Freeze model, thresholds and inference configuration.
+5. Report end-to-end performance including per-stage errors.
 
 **Acceptance:** a test-set number with a Wilson interval, on data never used for
-selection.
+selection, with zero overlap against the training pool verified by test.
 
-**Effort:** 2–3 days, mostly collection and labelling.
+**Effort:** half a day of human time, mostly labelling.
 
 ### Phase 7 — Financial event study
 

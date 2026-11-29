@@ -62,6 +62,8 @@ make study-all      # benchmark-adjusted, clustered, null-compared
 | `make annotate-dry` | Exercise the pipeline without API calls |
 | `make consolidate` | Merge the labelled files into one audited dataset |
 | `make split-dataset` | Split it into train and validation, grouped |
+| `make review-dataset` | Review the flagged rows in the consolidated dataset |
+| `make review-status` | Show how far through the review queue you are |
 
 ## Layout
 
@@ -87,6 +89,8 @@ inside `backend/` (`python -m app.ingestion.market`). The `Makefile` handles thi
 | [`docs/roadmap.md`](docs/roadmap.md) | What is done, what is next, what is deliberately not planned |
 | [`docs/dataset-audit.md`](docs/dataset-audit.md) | What the labelled data contains, and what still needs review |
 | [`docs/huggingface-roadmap.md`](docs/huggingface-roadmap.md) | Plan for the supervised transformer system |
+| [`docs/missing-categories.md`](docs/missing-categories.md) | Why four event classes have no examples |
+| [`docs/test-set-strategy.md`](docs/test-set-strategy.md) | How the fresh test set will be built |
 
 ## Optional extras
 

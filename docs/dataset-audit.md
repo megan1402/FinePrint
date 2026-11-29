@@ -175,15 +175,42 @@ labelling session, and it is the only way the final number is defensible.
 
 ## 10. What still needs a human
 
-| task | rows | blocking |
-|---|---|---|
-| Resolve contradictory labels | 7 | training |
-| Review pre-rubric labels | 178 | training |
-| Decide the restructuring/management_change rubric question | 1 | training |
-| Collect and label a fresh test set | — | final evaluation |
+| task | rows | blocking | status |
+|---|---|---|---|
+| Resolve contradictory labels | 7 | training | **queued** |
+| Review pre-rubric labels | 171 | training | **queued** |
+| Restructuring/management_change rubric question | 1 | training | **resolved** |
+| Collect and label a fresh test set | — | final evaluation | **strategy written** |
 
 The review queue is `data/consolidated/review_queue.jsonl`. Each row carries its
 `reasons`, the labels it received, and every source record.
+
+**178 rows need review**, not 185: the seven contradictory rows are also
+pre-rubric, so they appear once with both reasons.
+
+### Resolved since the first audit
+
+**The restructuring / management_change ambiguity.** The rubric now defines both
+classes explicitly and adds a one-label-per-passage rule
+([`methodology.md`](methodology.md) §1). "We announced a restructuring plan to
+allow us to invest in key growth opportunities" is `restructuring`: it is an
+organisational change with no named role.
+
+The rubric version is now `2026-11-29.1`. Every label written before it is
+flagged, which is why the pre-rubric count is unchanged.
+
+### Review tooling
+
+```bash
+make review-status    # how far through the queue
+make review-dataset   # work through it
+```
+
+Verdicts are written to `data/consolidated/reviewed.jsonl` with the original
+labels, the verdict, the reasons and the rubric version. The source fixtures are
+never modified.
+
+Progress is saved after every answer, so Ctrl-C loses at most one row.
 
 ## 11. Reproducing this
 

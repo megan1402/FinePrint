@@ -43,6 +43,40 @@ The passage is truncated, or the event is real but the class is genuinely
 arguable. Skipped items are excluded from every metric rather than scored as
 errors.
 
+### Class definitions
+
+Two classes are routinely confused, so they are defined explicitly.
+
+**`restructuring`** — an announced organisational, operational or workforce
+restructuring. Includes plans to exit product lines, close sites, reduce
+headcount, or reorganise a segment. The announcement is the event; the expense
+line that later reports its cost is not.
+
+**`management_change`** — an identifiable appointment, departure or replacement
+of management personnel. A named role or person must change. A restructuring
+plan that reduces headcount without naming a role is `restructuring`, not
+`management_change`.
+
+| Passage | Label | Why |
+|---|---|---|
+| "We announced a restructuring plan to allow us to invest in key growth opportunities" | `restructuring` | Organisational change, no named role |
+| "Our CFO resigned effective immediately" | `management_change` | A named role changed |
+| "The Board appointed Jane Doe as Chief Executive Officer" | `management_change` | A named role changed |
+
+### One label per passage
+
+The schema is single-label. When a passage discloses more than one event type,
+label the **primary event being disclosed** — the one the sentence exists to
+report.
+
+| Passage | Label | Why |
+|---|---|---|
+| "We announced a restructuring plan and our CFO will step down" | `restructuring` | The plan is the subject; the departure is a consequence |
+| "We completed the acquisition of Acme and appointed a new CFO" | `acquisition` | The acquisition is the subject |
+
+Independently material events may be extracted separately in a future version
+of the schema. Until then, one label per passage, and the primary event wins.
+
 ### The four disambiguating rules
 
 These exist because each one was a real disagreement between annotators.
