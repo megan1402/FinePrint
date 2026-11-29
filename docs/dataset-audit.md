@@ -185,8 +185,34 @@ labelling session, and it is the only way the final number is defensible.
 The review queue is `data/consolidated/review_queue.jsonl`. Each row carries its
 `reasons`, the labels it received, and every source record.
 
-**178 rows need review**, not 185: the seven contradictory rows are also
+**178 rows needed review**, not 185: the seven contradictory rows are also
 pre-rubric, so they appear once with both reasons.
+
+### Review complete (2026-11-29)
+
+All 178 rows were reviewed. **19 labels were corrected**, 159 accepted as-is.
+
+| verdict | rows |
+|---|---|
+| none | 151 |
+| acquisition | 13 |
+| skip | 8 |
+| legal_or_regulatory | 5 |
+| restructuring | 1 |
+
+The corrections split into three kinds:
+
+- **Missed events** (4): dated acquisitions labelled `none`, e.g. "We also
+  acquired Barefoot Networks", "On March 14, 2025, we acquired a company".
+- **False positives** (6): acquisitions labelled `acquisition` that are
+  boilerplate or accounting, e.g. "We face additional risks related to
+  acquisitions", "an increase of $174 million in personnel costs".
+- **Ambiguous** (8): marked `skip`, mostly truncated litigation sentences.
+
+`make consolidate` now applies `reviewed.jsonl` automatically. The regenerated
+dataset has **297 scored rows**: 249 `none`, 34 `acquisition`, 8
+`legal_or_regulatory`, 4 `restructuring`, 1 `divestiture`, 1
+`management_change`.
 
 ### Resolved since the first audit
 

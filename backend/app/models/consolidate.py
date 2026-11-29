@@ -30,8 +30,8 @@ import hashlib
 import json
 import re
 from collections import Counter
-from collections.abc import Sequence
-from dataclasses import asdict, dataclass, field
+from collections.abc import Mapping, Sequence
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Final
 
@@ -367,6 +367,35 @@ def load_sources(
     return sources
 
 
+def apply_verdicts(
+    snippets: Sequence[CanonicalSnippet],
+    verdicts: Mapping[str, str],
+) -> list[CanonicalSnippet]:
+    """Return ``snippets`` with reviewed verdicts applied.
+
+    A verdict overrides the label the sources agreed on. That is the point of
+    the review: a human looked at the text and the rubric and decided.
+
+    Rows with no verdict keep their existing label. A row whose sources
+    disagreed and which has no verdict stays unlabelled and is excluded from
+    training — an unresolved contradiction must not become a training label by
+    default.
+
+    Parameters
+    ----------
+    snippets:
+        The consolidated rows.
+    verdicts:
+        ``canonical_id -> label``, from ``reviewed.jsonl``.
+    """
+    return [
+        replace(snippet, label=verdicts[snippet.canonical_id])
+        if snippet.canonical_id in verdicts
+        else snippet
+        for snippet in snippets
+    ]
+
+
 def write_dataset(snippets: Sequence[CanonicalSnippet], path: Path) -> None:
     """Write the canonical dataset as JSON Lines.
 
@@ -507,6 +536,32 @@ def write_report(audit: Audit, path: Path) -> None:
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def _load_verdicts(path: Path) -> dict[str, str]:
+    """Read ``canonical_id -> verdict`` from a reviewed file, or ``{}``."""
+    if not path.exists():
+        return {}
+    verdicts: dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        payload = json.loads(line)
+        verdicts[payload["canonical_id"]] = payload["verdict"]
+    return verdicts
+
+
+def _recount(snippets: Sequence[CanonicalSnippet], audit: Audit) -> Audit:
+    """Recompute the post-consolidation counts after verdicts are applied."""
+    after: Counter[str] = Counter()
+    scored = 0
+    for snippet in snippets:
+        if snippet.is_scored and snippet.label is not None:
+            after[snippet.label] += 1
+            scored += 1
+    audit.labels_after = after
+    audit.scored_after = scored
+    return audit
+
+
 def main() -> None:
     """Manual entry point: ``python -m app.models.consolidate``."""
     import argparse
@@ -519,6 +574,12 @@ def main() -> None:
     )
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT_DIR)
     parser.add_argument("--near-duplicate-threshold", type=float, default=0.9)
+    parser.add_argument(
+        "--reviewed",
+        type=Path,
+        default=None,
+        help="reviewed.jsonl to apply (default: <output>/reviewed.jsonl if present)",
+    )
     args = parser.parse_args()
 
     sources = load_sources(args.fixtures)
@@ -528,6 +589,13 @@ def main() -> None:
     snippets, audit = consolidate(
         sources, near_duplicate_threshold=args.near_duplicate_threshold
     )
+
+    reviewed_path = args.reviewed or (args.output / "reviewed.jsonl")
+    verdicts = _load_verdicts(reviewed_path)
+    if verdicts:
+        snippets = apply_verdicts(snippets, verdicts)
+        audit = _recount(snippets, audit)
+        print(f"applied {len(verdicts)} reviewed verdict(s) from {reviewed_path.name}")
 
     write_dataset(snippets, args.output / "dataset.jsonl")
     write_review_queue(snippets, args.output / "review_queue.jsonl")

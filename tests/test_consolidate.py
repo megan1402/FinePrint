@@ -449,3 +449,82 @@ def test_every_valid_label_survives_consolidation(label: str):
     canonical, _ = mod.consolidate(sources)
 
     assert canonical[0].label == label
+
+
+# --- Applying reviewed verdicts --------------------------------------------
+
+
+def test_apply_verdicts_overrides_the_agreed_label():
+    sources = [("a", [snippet("x1", "Text.", "none")])]
+    canonical, _ = mod.consolidate(sources)
+
+    applied = mod.apply_verdicts(canonical, {canonical[0].canonical_id: "acquisition"})
+
+    assert applied[0].label == "acquisition"
+
+
+def test_apply_verdicts_leaves_unreviewed_rows_alone():
+    sources = [("a", [snippet("x1", "Text.", "none")])]
+    canonical, _ = mod.consolidate(sources)
+
+    applied = mod.apply_verdicts(canonical, {})
+
+    assert applied[0].label == "none"
+
+
+def test_apply_verdicts_can_resolve_a_contradiction():
+    sources = [
+        ("a", [snippet("x1", "Text.", "none")]),
+        ("b", [snippet("y1", "Text.", "acquisition")]),
+    ]
+    canonical, _ = mod.consolidate(sources)
+    assert canonical[0].label is None
+
+    applied = mod.apply_verdicts(canonical, {canonical[0].canonical_id: "acquisition"})
+
+    assert applied[0].label == "acquisition"
+    assert applied[0].is_scored
+
+
+def test_apply_verdicts_can_mark_a_row_skip():
+    sources = [("a", [snippet("x1", "Text.", "none")])]
+    canonical, _ = mod.consolidate(sources)
+
+    applied = mod.apply_verdicts(canonical, {canonical[0].canonical_id: "skip"})
+
+    assert applied[0].label == "skip"
+    assert not applied[0].is_scored
+
+
+def test_apply_verdicts_does_not_mutate_the_input():
+    sources = [("a", [snippet("x1", "Text.", "none")])]
+    canonical, _ = mod.consolidate(sources)
+
+    mod.apply_verdicts(canonical, {canonical[0].canonical_id: "acquisition"})
+
+    assert canonical[0].label == "none"
+
+
+def test_load_verdicts_of_a_missing_file_is_empty(tmp_path: Path):
+    assert mod._load_verdicts(tmp_path / "nope.jsonl") == {}
+
+
+def test_load_verdicts_reads_canonical_id_to_verdict(tmp_path: Path):
+    path = tmp_path / "reviewed.jsonl"
+    path.write_text(
+        json.dumps({"canonical_id": "abc", "verdict": "acquisition"}) + "\n"
+    )
+
+    assert mod._load_verdicts(path) == {"abc": "acquisition"}
+
+
+def test_recount_updates_the_after_distribution():
+    sources = [("a", [snippet("x1", "Text.", "none")])]
+    canonical, audit = mod.consolidate(sources)
+    applied = mod.apply_verdicts(canonical, {canonical[0].canonical_id: "acquisition"})
+
+    recounted = mod._recount(applied, audit)
+
+    assert recounted.labels_after["acquisition"] == 1
+    assert recounted.labels_after["none"] == 0
+    assert recounted.scored_after == 1
