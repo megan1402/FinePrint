@@ -60,6 +60,8 @@ make study-all      # benchmark-adjusted, clustered, null-compared
 | `make recall-events` | Recall on event-bearing passages |
 | `make annotate` | LLM annotation (`PROVIDER=deepseek`) |
 | `make annotate-dry` | Exercise the pipeline without API calls |
+| `make consolidate` | Merge the labelled files into one audited dataset |
+| `make split-dataset` | Split it into train and validation, grouped |
 
 ## Layout
 
@@ -83,6 +85,8 @@ inside `backend/` (`python -m app.ingestion.market`). The `Makefile` handles thi
 | [`docs/methodology.md`](docs/methodology.md) | How every number is produced, and what each safeguard protects against |
 | [`docs/results.md`](docs/results.md) | Every measurement, what it showed, what it does not show |
 | [`docs/roadmap.md`](docs/roadmap.md) | What is done, what is next, what is deliberately not planned |
+| [`docs/dataset-audit.md`](docs/dataset-audit.md) | What the labelled data contains, and what still needs review |
+| [`docs/huggingface-roadmap.md`](docs/huggingface-roadmap.md) | Plan for the supervised transformer system |
 
 ## Optional extras
 

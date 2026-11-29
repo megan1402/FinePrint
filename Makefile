@@ -7,7 +7,7 @@ BIN    := $(VENV)/bin
 PY     := $(BIN)/python
 
 .DEFAULT_GOAL := help
-.PHONY: help setup test lint format typecheck check run run-sec index review unlabel score sample-events sample-holdout review-holdout split-holdout review-development review-test review-precision precision relabel sample-passages review-passages recall filter-passages review-events recall-events compare score-model threshold annotate-dry annotate annotate-holdout study study-all collect clean
+.PHONY: help setup test lint format typecheck check run run-sec index review unlabel score sample-events sample-holdout review-holdout split-holdout review-development review-test review-precision precision relabel sample-passages review-passages recall filter-passages review-events recall-events compare score-model threshold annotate-dry annotate annotate-holdout study study-all collect consolidate split-dataset clean
 
 help: ## List available targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -134,6 +134,12 @@ collect: ## Download filings: make collect TICKERS="NVDA MSFT" [FORMS="8-K"] [LI
 	cd backend && ../$(PY) -m app.ingestion.collect $(TICKERS) \
 		$(if $(FORMS),--forms $(FORMS),) \
 		$(if $(LIMIT),--limit $(LIMIT),)
+
+consolidate: ## Merge the labelled files into one audited dataset
+	cd backend && ../$(PY) -m app.models.consolidate
+
+split-dataset: ## Split the consolidated dataset into train and validation, grouped
+	cd backend && ../$(PY) -m app.models.split_dataset
 
 clean: ## Remove caches and build artefacts
 	rm -rf .pytest_cache .mypy_cache .ruff_cache
