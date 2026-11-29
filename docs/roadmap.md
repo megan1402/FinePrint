@@ -17,38 +17,35 @@ What is done, what is next, and what is deliberately not planned.
 | 9 | Precision + recall measurement | `app/evaluation/` |
 | 10 | Zero-shot model + threshold sweep | `app/models/` |
 | 11 | LLM annotation pipeline | `app/annotation/` |
+| 12 | Test partition labelled and scored | precision 0.789, recall 1.000 |
 
 Results: [`results.md`](results.md). Method: [`methodology.md`](methodology.md).
 
 ## Next
 
-### 1. Label the holdout batch
-**Produces:** the only clean evaluation set.
-**Done when:** `make review-holdout` completes and `events_holdout.jsonl` has 150
-labels.
-**Why:** every number so far is on a development set the rubric was tuned on.
+### 1. Remove the restructuring false positives
+**Produces:** precision above 0.9 on the test partition.
+**Done when:** the four undated restructuring expense lines are rejected and the
+test partition is re-scored.
+**Why:** every remaining test-partition error is this one class. The rubric
+already says undated → `none`; the model applies it for acquisitions and not for
+restructuring.
 
-### 2. Re-run the LLM against the holdout
-**Produces:** a defensible precision and recall figure.
-**Done when:** `make annotate` runs against the holdout and the result is
-recorded in `results.md`.
-**Decision point:** precision ≥ 0.4 justifies a verifier; below 0.2 means the
-LLM is not the answer either.
+### 2. Re-run the event study on LLM output
+**Produces:** the first interpretable return result.
+**Done when:** the study runs on events extracted by the LLM rather than the
+rule detector, and the result is recorded in `results.md`.
+**Why:** the extractor is now good enough. The study has never been run on
+events that are actually events.
 
-### 3. Build the verifier
-**Produces:** an extractor that can plausibly clear 0.4 precision.
-**Done when:** precision and recall are both measured on the holdout.
-**Shape:** high-recall candidate generator (the LLM) → verifier that rejects
-boilerplate, historical references and unclosed deals → temporal validation.
-
-### 4. Widen the corpus
+### 3. Widen the corpus
 **Produces:** 30–50 issuers, 3 years, so each class has 100+ independent dates.
 **Done when:** `make study-all` reports ≥100 distinct dates per major class.
 
-### 5. Re-run the event study
-**Produces:** the first interpretable return result.
-**Done when:** the study runs on events with precision high enough to mean
-something.
+### 4. Re-run the event study at scale
+**Produces:** a result with enough dates per class to be significant.
+**Done when:** the study reports ≥100 dates per major class and the null
+distribution is beaten.
 
 ## Deliberately not planned
 

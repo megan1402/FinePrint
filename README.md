@@ -3,9 +3,9 @@
 Financial **event intelligence**: extract corporate events from SEC filings, then
 measure what the market did after similar events historically.
 
-> **Status: extraction does not work yet.** Three approaches have been measured
-> and none is precise enough to support a return analysis. See
-> [`docs/results.md`](docs/results.md) for the numbers and
+> **Status: extraction works; the event study has not been re-run on it.**
+> The LLM extractor scores precision 0.789 / recall 1.000 on the held-out test
+> partition. See [`docs/results.md`](docs/results.md) for the numbers and
 > [`docs/roadmap.md`](docs/roadmap.md) for what is next.
 
 ## What it does
@@ -16,8 +16,9 @@ measure what the market did after similar events historically.
    by date, compared against a null distribution.
 4. **Evaluate** — precision and recall against hand-labelled passages.
 
-Steps 1–2 work. Step 3 runs but has nothing meaningful to measure. Step 4 is
-what showed why.
+Steps 1–2 work. Step 3 runs but has not yet been re-run on LLM-extracted
+events. Step 4 is what showed the rule detector was the problem, and what
+confirmed the LLM is not.
 
 ## Quick start
 

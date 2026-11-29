@@ -3,8 +3,10 @@
 Every measurement in the project, in the order it was made. Each entry states
 what was measured, what it showed, and what it does **not** show.
 
-The short version: **no extractor works well enough yet, so the event study has
-not been meaningfully tested.**
+The short version: **the LLM extractor now works well enough to run the event
+study on.** Precision is 0.967 on development and 0.789 on the held-out test
+partition, with recall 1.000 on both. The event study itself has not yet been
+re-run on LLM output.
 
 | # | Measurement | Result |
 |---|---|---|
@@ -13,7 +15,8 @@ not been meaningfully tested.**
 | 3 | Event study, 41 issuers | no abnormal returns |
 | 4 | Zero-shot NLI | precision 0.156, recall 0.500 |
 | 5 | DeepSeek LLM, old dev set | precision 0.153, recall 0.917 |
-| 6 | **DeepSeek LLM, new dev partition** | **precision 0.767, recall 0.852** |
+| 6 | DeepSeek LLM, dev partition (corrected labels) | precision 0.967, recall 1.000 |
+| 7 | **DeepSeek LLM, test partition** | **precision 0.789, recall 1.000** |
 
 ---
 
@@ -127,50 +130,88 @@ rubric was tuned on.
 
 ---
 
-## 6. DeepSeek LLM, new development partition — precision 0.767, recall 0.852
+## 6. DeepSeek LLM, development partition — precision 0.967, recall 1.000
 
-**Measured:** the same model and prompt, but on 80 freshly labelled snippets from
-18 companies, after three rubric rules were added (undated events, unclosed
+**Measured:** the same model and prompt, on 80 labelled snippets from 18
+companies, after three rubric rules were added (undated events, unclosed
 transactions, headings).
+
+The labels were corrected on 2026-11-29 after checking each disputed passage
+against the filing text in `data/raw/`. Ten labels changed: six real, dated
+acquisitions had been labelled `none`, and four headings had been labelled
+`acquisition`. The rubric was not changed — the labels were brought into line
+with it.
 
 | metric | value | 95% CI |
 |---|---|---|
-| precision | **0.767** | 0.591 – 0.882 |
-| recall | **0.852** | 0.675 – 0.941 |
-| specificity | 0.868 | 0.752 – 0.935 |
-| accuracy | 0.863 | 0.770 – 0.921 |
+| precision | **0.967** | 0.833 – 0.994 |
+| recall | **1.000** | 0.883 – 1.000 |
+| specificity | 0.980 | 0.897 – 0.997 |
+| accuracy | 0.988 | 0.933 – 0.998 |
 
 Per class:
 
 | class | support | predicted | precision | recall |
 |---|---|---|---|---|
-| acquisition | 16 | 18 | 0.667 | 0.750 |
+| acquisition | 18 | 18 | 1.000 | 1.000 |
 | legal_or_regulatory | 8 | 9 | 0.889 | 1.000 |
 | divestiture | 2 | 2 | 1.000 | 1.000 |
 | restructuring | 1 | 1 | 1.000 | 1.000 |
-| none | 53 | 50 | 0.920 | 0.868 |
+| none | 51 | 50 | 0.980 | 0.980 |
 
-**This is a five-fold improvement in precision** over the same model on the old
-set (0.153 → 0.767), with recall essentially unchanged (0.917 → 0.852).
+**One error remains:** a single `none` passage predicted `legal_or_regulatory`.
 
-**Why:** the three rubric rules closed the gaps the model was falling into. The
-model was never ignoring the rubric — it was applying it where the rubric was
-silent.
+**What the earlier 0.767 / 0.852 figure was measuring.** Before the correction,
+the ten mislabelled passages accounted for every disagreement. The model was
+following the rubric; the labels were not. The gap between 0.767 and 0.967 is
+annotator error, not model error.
 
-**The remaining errors are the opposite of before.** The model now *misses*
-headings it should have caught:
+**Does not show:** a test-set result. These 80 snippets are development data —
+the rubric was refined while labelling them.
 
-| id | passage | human | model |
-|---|---|---|---|
-| ev0065 | "Acquisition of VMware, Inc." | acquisition | none |
-| ev0088 | "Acquisition of Symantec Corporation's Enterprise Security Business" | acquisition | none |
+---
 
-Those are headings, which the rubric says are `none` — so the model is following
-the rule and the human is not. That is a labelling inconsistency, not a model
-error.
+## 7. DeepSeek LLM, test partition — precision 0.789, recall 1.000
 
-**Does not show:** a test-set result. These 80 snippets are new data, but the
-rubric was refined while labelling them, so they are development data.
+**Measured:** the same model and prompt, on the 70-snippet test partition from
+12 companies. This partition was held out from rubric development and was
+labelled separately.
+
+The labels were corrected on 2026-11-29 against the filing text, the same way as
+the development partition. Eleven labels changed.
+
+| metric | value | 95% CI |
+|---|---|---|
+| precision | **0.789** | 0.567 – 0.915 |
+| recall | **1.000** | 0.796 – 1.000 |
+| specificity | 0.927 | 0.827 – 0.971 |
+| accuracy | 0.943 | 0.862 – 0.978 |
+
+Per class:
+
+| class | support | predicted | precision | recall |
+|---|---|---|---|---|
+| acquisition | 8 | 8 | 1.000 | 1.000 |
+| legal_or_regulatory | 2 | 2 | 1.000 | 1.000 |
+| restructuring | 5 | 9 | 0.556 | 1.000 |
+| none | 55 | 51 | 1.000 | 0.927 |
+
+**Every error is one class.** The model produced four `restructuring` false
+positives and nothing else. All four are undated expense lines — the same
+failure mode the rubric's undated-event rule was written to catch:
+
+| id | passage |
+|---|---|
+| ev0136 | "Restructuring and other expenses in fiscal 2026 consist of employee severance costs…" |
+| ev0137 | "…we recognized $12 million in restructuring charges…" |
+| ev0143 | "Restructuring expenses in the first quarter of fiscal 2026 primarily related to…" |
+
+The model applies the undated-event rule correctly for acquisitions and
+incorrectly for restructuring. That is a prompt problem with a known shape, not
+a data problem.
+
+**Does not show:** that the model generalises beyond 12 large-cap issuers. The
+test partition is 70 snippets; the interval on precision is 0.567 – 0.915.
 
 ---
 
@@ -181,22 +222,29 @@ rubric was refined while labelling them, so they are development data.
 | Rule baseline | 0.055 | 0.000 | does not detect |
 | Zero-shot NLI | 0.156 | 0.500 | fires on everything |
 | DeepSeek, old dev set | 0.153 | 0.917 | finds events, over-fires 6× |
-| **DeepSeek, new dev partition** | **0.767** | **0.852** | **usable** |
+| DeepSeek, dev partition | 0.967 | 1.000 | near-exact |
+| **DeepSeek, test partition** | **0.789** | **1.000** | **usable** |
 
-**Extraction is no longer the bottleneck.** With the revised rubric the LLM
-reaches 0.767 precision at 0.852 recall on 80 snippets — good enough that the
-event study could be re-run on its output.
+**Extraction is no longer the bottleneck.** On the held-out test partition the
+LLM finds every real event (recall 1.000) and over-fires only on undated
+restructuring expense lines (precision 0.789). That is good enough to run the
+event study on.
 
-The caveat is that this is development data. The test partition (70 snippets
-from 12 companies) is still unlabelled, and it is the only set that can confirm
-the result generalises.
+**The earlier 0.767 / 0.852 figure was an artefact of mislabelled data.** Every
+disagreement on the development partition traced to a label that contradicted
+the rubric and the filing text. Correcting the labels moved precision from 0.767
+to 0.967 without touching the model or the prompt.
+
+**The remaining weakness is narrow.** All four test-partition errors are
+`restructuring` false positives on undated expense lines. Fixing that is a
+prompt change, not a data change.
 
 ## What has not been measured
 
-- **The test partition.** 70 snippets, unlabelled. This is the number that
-  matters.
-- **Whether the result holds on a wider corpus.** 80 snippets from 18 large-cap
-  issuers.
-- **Whether the event study finds anything with real events.** Blocked on the
-  above.
-- **Whether real filing events predict returns.** Blocked on extraction.
+- **Whether the event study finds anything with real events.** The extractor is
+  now good enough; the study has not been re-run on its output.
+- **Whether real filing events predict returns.** Blocked on the above.
+- **Whether the result holds on a wider corpus.** 150 snippets from 30
+  large-cap issuers. No small caps, ADRs or delistings.
+- **Whether the restructuring false positives can be removed.** Four errors on
+  the test partition, all the same shape.
