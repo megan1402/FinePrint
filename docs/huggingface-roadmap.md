@@ -3,10 +3,11 @@
 A plan for turning the LLM-only extractor into a supervised transformer system,
 with DeepSeek demoted to an annotation assistant and comparison baseline.
 
-**Status (2026-12-10): Phases 1–3 complete, Phases 4–7 not started.** Phase 2
+**Status (2026-12-10): Phases 1–4 complete, Phases 5–7 not started.** Phase 2
 trained and compared binary classifiers (best F1 0.659; target 0.90 not met).
 Phase 3 traced the four empty classes to a corpus reader that skipped 8-K
-exhibits, now fixed. Next: Phase 4, hybrid extraction.
+exhibits, now fixed. Phase 4 decided against a hybrid filter: DeepSeek alone
+stays the extractor. Next: Phase 5, supervised multiclass.
 
 Approved decisions (2026-11-29): two-stage architecture; fresh test set from
 unused issuers; retain and re-label `events_precision`; CPU-compatible training;
@@ -440,18 +441,29 @@ exhibits. Findings in [`missing-categories.md`](missing-categories.md).
 **Open for the user:** two rubric decisions (`missing-categories.md` §5 step 2)
 before the guidance and beat classes are labelled.
 
-### Phase 4 — Hybrid extraction
+### Phase 4 — Hybrid extraction ✅ COMPLETE — decision: no hybrid
 
-**Tasks**
-1. Fine-tuned binary classifier filters snippets.
-2. Survivors go to DeepSeek for event classification.
-3. Compare against DeepSeek-only on precision, recall, API calls and cost.
-4. Measure genuine events the filter wrongly rejects.
+**Built:** `app/models/hybrid.py`, `tests/test_hybrid.py`, `make hybrid`.
+Simulated offline from Phase 2 out-of-fold scores and stored DeepSeek answers;
+no API calls. See [`hybrid-extraction.md`](hybrid-extraction.md).
 
-**Acceptance:** a documented decision — hybrid or not — with the cost delta and
-the false-rejection rate.
+**Result** (120 DeepSeek-labelled rows, 33 events; thresholds chosen on the
+other 177 rows):
 
-**Effort:** 2 days.
+| configuration | LLM calls | precision | recall | false rejections |
+|---|---|---|---|---|
+| DeepSeek only | 120 | 0.825 | 1.000 | 0/33 |
+| DistilBERT (0.05) → DeepSeek | 93 (−22%) | 0.868 | 1.000 | 0/33 [CI ≤ 0.10] |
+| DistilBERT (0.15) → DeepSeek | 39 (−68%) | 0.903 | 0.848 | 5/33 |
+
+**Decision: no hybrid.** Safe filtering saves only 22% of calls on a small
+workload, by a 0.01 score margin chosen on 15 events. Bigger savings drop
+15–33% of genuine events. The precision gain is two restructuring false
+positives, which the prompt fix (`roadmap.md` step 1) targets more cheaply.
+Revisit at 5,000+ candidates per run or 150+ labelled positives.
+
+**Acceptance:** met — a documented decision with the cost delta (−22% calls,
+about 3,300 input tokens per call) and the false-rejection rate.
 
 ### Phase 5 — Supervised multiclass classification
 

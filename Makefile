@@ -7,7 +7,7 @@ BIN    := $(VENV)/bin
 PY     := $(BIN)/python
 
 .DEFAULT_GOAL := help
-.PHONY: help setup test lint format typecheck check run run-sec index review unlabel score sample-events sample-holdout review-holdout split-holdout review-development review-test review-precision precision relabel sample-passages review-passages recall filter-passages review-events recall-events compare score-model threshold annotate-dry annotate annotate-holdout study study-all collect consolidate split-dataset review-dataset review-status compare-binary clean
+.PHONY: help setup test lint format typecheck check run run-sec index review unlabel score sample-events sample-holdout review-holdout split-holdout review-development review-test review-precision precision relabel sample-passages review-passages recall filter-passages review-events recall-events compare score-model threshold annotate-dry annotate annotate-holdout study study-all collect consolidate split-dataset review-dataset review-status compare-binary hybrid clean
 
 help: ## List available targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -149,6 +149,9 @@ review-status: ## Show how far through the review queue you are
 
 compare-binary: ## Phase 2 binary comparison: make compare-binary [DEVICE=mps] [ARGS="--models tfidf"]
 	cd backend && ../$(PY) -m app.models.compare_binary --device $(or $(DEVICE),cpu) $(ARGS)
+
+hybrid: ## Phase 4 hybrid simulation (offline, no API calls): make hybrid [ARGS="--input-price IN --output-price OUT"]  (USD per million tokens)
+	cd backend && ../$(PY) -m app.models.hybrid $(ARGS)
 
 clean: ## Remove caches and build artefacts
 	rm -rf .pytest_cache .mypy_cache .ruff_cache
