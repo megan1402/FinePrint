@@ -372,6 +372,25 @@ def test_write_dataset_records_provenance(tmp_path: Path):
     assert row["canonical_id"] == mod.content_hash("Scored.")
 
 
+def test_write_dataset_preserves_original_labels_after_a_verdict(tmp_path: Path):
+    sources = [
+        ("events_precision", [snippet("x1", "Contradicted.", "none")]),
+        ("holdout_test", [snippet("y1", "Contradicted.", "acquisition")]),
+    ]
+    canonical, _ = mod.consolidate(sources)
+    resolved = mod.apply_verdicts(
+        canonical, {mod.content_hash("Contradicted."): "acquisition"}
+    )
+    path = tmp_path / "dataset.jsonl"
+
+    mod.write_dataset(resolved, path)
+
+    row = json.loads(path.read_text().strip())
+    assert row["label"] == "acquisition"
+    assert row["original_labels"] == ["none", "acquisition"]
+    assert len(row["accession_numbers"]) == 2
+
+
 def test_write_review_queue_lists_each_reason(tmp_path: Path):
     sources = [
         ("events_precision", [snippet("x1", "Contradicted.", "none")]),

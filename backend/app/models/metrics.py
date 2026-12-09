@@ -28,6 +28,7 @@ from sklearn.metrics import (
     f1_score,
     precision_score,
     recall_score,
+    roc_auc_score,
 )
 
 from app.evaluation.precision import wilson_interval
@@ -61,6 +62,13 @@ class BinaryMetrics:
         Wilson interval on recall.
     pr_auc:
         Average precision, threshold-independent.
+    roc_auc:
+        Area under the ROC curve, threshold-independent. Flattering at this
+        class balance; reported because it is standard, not because it is the
+        headline.
+    f05:
+        F-beta with beta 0.5: weights precision twice as heavily as recall.
+        The selection criterion for the precision-first operating point.
     """
 
     threshold: float
@@ -78,6 +86,8 @@ class BinaryMetrics:
     recall_low: float
     recall_high: float
     pr_auc: float
+    roc_auc: float = 0.0
+    f05: float = 0.0
 
     @property
     def support(self) -> int:
@@ -95,8 +105,13 @@ def evaluate(
     probabilities: Sequence[float],
     *,
     threshold: float = 0.5,
+    predictions: Sequence[int] | None = None,
 ) -> BinaryMetrics:
     """Compute :class:`BinaryMetrics` at ``threshold``.
+
+    ``predictions`` overrides the thresholded scores for the confusion-matrix
+    metrics, for models with their own decision rule (an argmax, an LLM's hard
+    label). The ranking metrics still use ``probabilities``.
 
     Raises
     ------
@@ -113,7 +128,13 @@ def evaluate(
             f"{y_true.size} vs {y_score.size}."
         )
 
-    y_pred = (y_score >= threshold).astype(int)
+    y_pred = (
+        (y_score >= threshold).astype(int)
+        if predictions is None
+        else np.asarray(predictions, dtype=int)
+    )
+    if y_pred.shape != y_true.shape:
+        raise ValueError("predictions and labels differ in length.")
 
     tp = int(np.sum((y_true == EVENT) & (y_pred == EVENT)))
     fp = int(np.sum((y_true == NON_EVENT) & (y_pred == EVENT)))
@@ -130,11 +151,15 @@ def evaluate(
 
     # Average precision is undefined when there are no positives; report 0.0
     # rather than NaN so a fold with no positives does not poison the mean.
+    both_classes = bool(np.any(y_true == EVENT) and np.any(y_true == NON_EVENT))
     pr_auc = (
         float(average_precision_score(y_true, y_score))
         if np.any(y_true == EVENT)
         else 0.0
     )
+    # ROC AUC needs both classes; 0.0, not NaN, for the same reason as above.
+    roc_auc = float(roc_auc_score(y_true, y_score)) if both_classes else 0.0
+    f05 = fbeta(precision, recall, beta=0.5)
 
     return BinaryMetrics(
         threshold=threshold,
@@ -152,7 +177,16 @@ def evaluate(
         recall_low=recall_low,
         recall_high=recall_high,
         pr_auc=pr_auc,
+        roc_auc=roc_auc,
+        f05=f05,
     )
+
+
+def fbeta(precision: float, recall: float, *, beta: float) -> float:
+    """F-beta from precision and recall; ``0.0`` when both are zero."""
+    weight = beta * beta
+    denominator = weight * precision + recall
+    return (1 + weight) * precision * recall / denominator if denominator else 0.0
 
 
 def sweep_thresholds(

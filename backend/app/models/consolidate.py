@@ -412,6 +412,13 @@ def write_dataset(snippets: Sequence[CanonicalSnippet], path: Path) -> None:
                 "label": snippet.label,
                 "source_files": [record.source_file for record in snippet.sources],
                 "source_ids": [record.source_id for record in snippet.sources],
+                # Per-source labels as originally written, before any review
+                # verdict. ``label`` above is the reviewed one.
+                "original_labels": [record.label for record in snippet.sources],
+                "accession_numbers": [
+                    record.accession_number for record in snippet.sources
+                ],
+                "section_keys": [record.section_key for record in snippet.sources],
                 "ticker": _first_ticker(snippet),
             },
             ensure_ascii=False,

@@ -52,22 +52,17 @@ def collect_documents() -> list[tuple[str, str, str, str]]:
     documents: list[tuple[str, str, str, str]] = []
 
     for row in filings.itertuples(index=False):
-        if not isinstance(row.local_path, str) or not row.local_path:
-            continue
-        path = Path(row.local_path)
-        if not path.is_absolute():
-            path = store.PROJECT_ROOT / path
-        if not path.exists():
-            continue
-
-        documents.append(
-            (
-                tickers.get(str(row.cik), str(row.cik)),
-                str(row.accession_number),
-                str(row.form),
-                html_to_text(path.read_text(encoding="utf-8")),
+        # One entry per document, exhibits included: an 8-K's press release
+        # is a separate file beside its cover page.
+        for path in store.filing_documents(row.local_path):
+            documents.append(
+                (
+                    tickers.get(str(row.cik), str(row.cik)),
+                    str(row.accession_number),
+                    str(row.form),
+                    html_to_text(path.read_text(encoding="utf-8")),
+                )
             )
-        )
 
     return documents
 

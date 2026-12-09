@@ -385,4 +385,6 @@ def test_training_config_serialises():
     payload = json.loads(config.to_json())
 
     assert payload["model_name"] == "distilbert/distilbert-base-uncased"
-    assert payload["epochs"] == 5
+    assert payload["epochs"] == 3
+    assert payload["weight_decay"] == 0.01
+    assert "patience" not in payload

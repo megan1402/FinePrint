@@ -38,7 +38,6 @@ from __future__ import annotations
 
 import math
 import sqlite3
-from pathlib import Path
 from typing import Final
 
 import numpy as np
@@ -266,19 +265,22 @@ def events_from_index(
     used = 0
 
     for row in filings.itertuples(index=False):
-        if not isinstance(row.local_path, str) or not row.local_path:
-            continue
-        path = Path(row.local_path)
-        if not path.is_absolute():
-            path = store.PROJECT_ROOT / path
-        if not path.exists():
+        documents = store.filing_documents(row.local_path)
+        if not documents:
             continue
 
-        # ``as_sections`` falls back to the whole document, so press releases
-        # (which have no item headings) are not silently skipped.
-        sections = as_sections(html_to_text(path.read_text(encoding="utf-8")))
+        # The primary document and its exhibits: an 8-K earnings release is
+        # in its EX-99.1. ``as_sections`` falls back to the whole document,
+        # so a press release (which has no item headings) is not skipped.
         as_of = pd.Timestamp(str(row.acceptance_datetime)).to_pydatetime()
-        events = extract_events(sections, as_of=as_of)
+        events = [
+            event
+            for path in documents
+            for event in extract_events(
+                as_sections(html_to_text(path.read_text(encoding="utf-8"))),
+                as_of=as_of,
+            )
+        ]
         used += 1
         frames.append(
             events_to_frame(

@@ -1,161 +1,185 @@
 # Missing event categories
 
 Why four of the ten event classes have no labelled examples, and what to do
-about it.
+about it. Phase 3 of the Hugging Face roadmap.
 
-**Status: investigation complete. No data collected, no labels fabricated.**
+**Status: investigation complete (2026-12-10). One pipeline bug fixed; no new
+filings collected, no labels created.**
 
 ---
 
 ## 1. The four classes
 
-| class | labelled examples |
+| class | labelled examples (of 297) |
 |---|---|
 | `guidance_raise` | 0 |
 | `guidance_cut` | 0 |
 | `earnings_beat` | 0 |
 | `earnings_miss` | 0 |
 
-Every other class has at least one. This is not a sampling accident — the
-sampler stratifies by class and would have drawn these if the detector had
-produced them.
+## 2. Headline: the documents were on disk and never read
 
-## 2. What was checked
-
-### The rules exist and fire
-
-`app/extraction/events.py` has patterns for all four classes
+An earlier version of this file blamed the corpus ("earnings releases are not
+in it"). **That was wrong.** Checked against the index and the files
 **[verified]**:
 
-```
-guidance_raise  \b(?:rais|increas|lift|boost)\w*\b[^.]{0,40}\b(?:guidance|outlook|forecast)\b
-guidance_cut    \b(?:lower|reduc|cut|trim|slash)\w*\b[^.]{0,40}\b(?:guidance|outlook|forecast)\b
-earnings_beat   \b(?:exceeded|beat|surpassed|topped|ahead of|above)\b[^.]{0,30}\b(?:expectations?|consensus|estimates?)\b
-earnings_miss   \b(?:missed|below|short of|fell short of)\b[^.]{0,30}\b(?:expectations?|consensus|estimates?)\b
-```
-
-### They match, but on the wrong sentences
-
-Running the patterns over the 516 locally stored filings **[verified]**:
-
-| class | filings matched |
+| | count |
 |---|---|
-| guidance_raise | 31 |
-| guidance_cut | 20 |
-| earnings_beat | 68 |
-| earnings_miss | 107 |
+| 8-K filings indexed | 835 |
+| 8-K filings with the primary document on disk | 60 |
+| of those, Item 2.02 (Results of Operations) | **24**, from 10 issuers |
+| of those, with the EX-99.1 press release on disk | **24** |
+| labelled rows that come from any 8-K | 3 |
 
-So the vocabulary is present. The matches are not events. Every example
-inspected was boilerplate:
+The collector saves each EX-99.1 next to its 8-K's primary document. But every
+corpus reader (`sample_events.collect_events`, `sample_passages.collect_documents`,
+`event_study.events_from_index`) read only the index's `local_path`, which is
+the **8-K cover page**. For an earnings release that page says *"see Exhibit
+99.1"* and nothing else. The press release, with the results and the outlook,
+was never scanned, so no candidates came from it and nothing was sampled for
+labelling.
 
-| class | matched text | why it is not an event |
-|---|---|---|
-| guidance_raise | "we will also need to accurately **forecast**, purchase, warehouse and transport components" | "forecast" as a verb, not a guidance revision |
-| guidance_cut | "Our future revenue and profitability may be substantially **reduced** relative to this **outlook**" | a risk factor, not a guidance cut |
-| earnings_beat | "amounts **above** management's **expectations**" | an indemnification clause |
-| earnings_miss | "if our operating results are **below** the **expectations** of securities analysts" | a risk factor |
+**Fixed:** `store.filing_documents()` returns the primary document and its
+stored exhibits, and all three readers use it. Test
+`test_events_from_index_reads_an_8k_exhibit` fails on the old behaviour.
 
-**This is the same failure mode as the rest of the rule detector** — matching
-vocabulary rather than events. The difference is that for acquisitions the
-sampler still produced enough real positives to label; here it did not.
+### Candidates the fix adds
 
-### The corpus does not contain the right filing type
+Rule-detector candidates in the 24 press-release exhibits (precision filters
+on). Before the fix none of these could be sampled **[verified]**:
 
-The index holds 10-K, 10-Q and 8-K filings **[verified]**:
-
-| form | count |
+| class | candidates |
 |---|---|
-| 10-K | 293 |
-| 10-Q | 906 |
-| 8-K | 835 |
+| acquisition | 7 |
+| earnings_beat | 4 |
+| guidance_raise | 3 |
+| guidance_cut | 3 |
+| divestiture | 2 |
+| restructuring | 2 |
 
-Guidance revisions are announced in **earnings press releases**, which are
-filed as **8-K Item 2.02** (Results of Operations and Financial Condition) with
-an exhibit 99.1. The 8-Ks in the corpus were collected for other items.
+These are rule matches, not events: §3 shows which are real.
 
-**[assumption]** The 8-Ks present are mostly Item 5.02 (management changes) and
-Item 8.01 (other events). This was not verified per filing.
+Corpus-wide, all forms (508 candidates in total). The exhibit column was 0
+before the fix; it includes exhibits of non-earnings 8-Ks as well:
 
-## 3. Diagnosis
+| class | 10-K | 10-Q | 8-K cover | 8-K exhibit |
+|---|---|---|---|---|
+| acquisition | 149 | 177 | 1 | 9 |
+| restructuring | 28 | 27 | 0 | 2 |
+| legal_or_regulatory | 26 | 36 | 0 | 0 |
+| divestiture | 8 | 12 | 0 | 2 |
+| guidance_raise | 3 | 4 | 0 | 3 |
+| guidance_cut | 1 | 3 | 0 | 3 |
+| earnings_beat | 2 | 3 | 0 | 4 |
+| earnings_miss | 3 | 0 | 0 | 0 |
+| management_change | 1 | 0 | 0 | 1 |
+
+The guidance and beat/miss matches in 10-Ks and 10-Qs are boilerplate
+("adoption of this new [accounting] guidance", risk factors), as the
+earlier audit found. The real examples are in the exhibits.
+
+## 3. Finding per class
+
+Evidence below is from the 24 Item 2.02 press releases, read in full.
+
+### `guidance_raise` — present, rare, rubric gap
+
+- **Evidence:** META raises an outlook in both releases: *"We are raising our
+  expense outlook to incorporate the $9.9 billion charge related to legal
+  proceedings"* (2026-10-21); *"we expect our tax rate … to be between 15-17%,
+  an increase from our prior outlook of 13-16%"* (2026-07-29).
+- **Not found:** a revenue or earnings guidance raise. No issuer in the corpus
+  revises full-year revenue guidance in these releases.
+- **Rubric gap:** the rubric says only *"the company states a change in
+  outlook"*. Raising an **expense** or **tax-rate** outlook is negative news;
+  whether it is a `guidance_raise` is undefined. This must be settled before
+  labelling, or the class will mean two opposite things.
+- **Cause of zero labels:** the exhibit bug (primary). Rare in this corpus
+  (secondary).
+
+### `guidance_cut` — absent from this corpus
+
+- **Evidence:** no guidance cut in any of the 24 releases. The single pattern
+  match (META, 2026-07-29) is *"raising the lower-end of our expense outlook"*:
+  a raise, not a cut.
+- **Cause:** the filings. Ten large-cap technology issuers in a strong 2026
+  did not cut guidance. Not a sampling, rubric or detector problem.
+- **Collection needed:** yes. Cuts come from weaker periods or sectors; see §5.
+
+### `earnings_beat` — present, but only against the company's own guidance
+
+- **Evidence:** five releases state results against the issuer's own prior
+  guidance: AMD (*"revenue exceeding the high end of our guidance"*,
+  2026-11-03), Intel twice (*"exceeding our financial guidance"*, 2026-07-23;
+  *"Revenue, gross margin and earnings per share exceeded guidance"*,
+  2026-10-29), Microsoft twice (*"Results exceeded expectations across revenue,
+  operating income, and earnings per share"*, 2026-10-28; the 2026-07-29
+  release compares results with *"our forward-looking guidance provided on
+  April 29, 2026"*).
+- **Not found:** any reference to analyst consensus. Zero releases mention
+  consensus or Street estimates.
+- **Cause of zero labels:** the exhibit bug. Also a definition problem: the
+  rubric does not say whether "beat" means beat consensus or beat own guidance.
+  Only the second is observable in filings.
+
+### `earnings_miss` — absent, and structurally unlikely
+
+- **Evidence:** no release says results fell short of guidance or
+  expectations.
+- **Cause:** companies state beats and stay silent on misses. A miss is
+  observable only by comparing reported results with the prior quarter's
+  guidance range, numerically, not from a sentence.
+- **Collection would not fix it.** It needs a numeric comparison, not more
+  text.
+
+### Also found: guidance *issuance* is common
+
+12 of 24 releases (AMD, Amazon, Broadcom, Intel, META, NVIDIA, two each) issue
+new numeric guidance (*"Revenue is expected to be
+$108.0 billion"* NVIDIA; *"We expect fourth quarter 2026 total revenue to be in
+the range of $73-76 billion"* META). These are not raises or cuts: next
+quarter's guidance has no prior figure to compare against. Apple, Alphabet,
+Tesla and Microsoft give no numeric guidance in the release at all (Microsoft
+gives it on the call).
+
+## 4. Diagnosis
 
 | possible cause | verdict |
 |---|---|
-| Candidate-generation rules | **contributing** — the patterns match boilerplate |
-| Filing types | **primary** — earnings releases are not in the corpus |
-| Sampling methodology | not the cause — stratification would have drawn them |
-| Annotation definitions | not the cause — the rubric defines all four |
-| Missing financial reference data | **contributing** for beat/miss |
+| Corpus reader ignored exhibits | **primary, fixed** |
+| Filing selection (issuers, period) | **primary for `guidance_cut`** |
+| Rubric definition | **blocking** for `guidance_raise` direction and `earnings_beat` reference point |
+| Candidate-generation rules | contributing: patterns also match risk-factor boilerplate in 10-Ks |
+| Sampling methodology | not the cause: stratification draws every class it is given |
+| Missing reference data | **blocking** for consensus-based beat and for `earnings_miss` |
 
-**The primary cause is the corpus.** Guidance and beat/miss events live in
-earnings releases, and the corpus does not contain them.
+## 5. Recommended next steps
 
-**The secondary cause is the rules.** Even with the right filings, the current
-patterns would match risk factors. A rule that fires on "may be substantially
-lower than expected" is not detecting a guidance cut.
+In order of cost:
 
-## 4. What beat and miss actually require
+1. **Label what is already on disk.** Re-run `make sample-events` now that
+   exhibits are read, and label the press-release candidates with the frozen
+   rubric. No collection needed.
+2. **Settle the rubric before labelling the guidance classes.** Two decisions:
+   - does a raised expense or tax-rate outlook count as `guidance_raise`?
+     (Recommendation: no. Restrict both guidance classes to revenue, earnings or
+     margin guidance; label others `none`.)
+   - does `earnings_beat` mean "beat own prior guidance"? (Recommendation: yes,
+     and say so; it is the only version observable in filings.)
+3. **Collect more 8-K Item 2.02 filings** for `guidance_cut`: widen beyond
+   large-cap tech and back to 2022–2023, when cuts were common. The collector
+   already fetches EX-99.1; only the 60 of 835 indexed 8-Ks are on disk, so
+   start by downloading the rest.
+4. **Defer `earnings_miss`**, and consensus-based beats, until there is a
+   numeric guidance-vs-actual comparison or a consensus source. Do not label
+   growth as a beat.
 
-A beat or a miss is a comparison against an **expectation**. The filing rarely
-states the expectation; it states the result.
+**For Phase 5:** plan multiclass for six classes (current five with labels plus
+`guidance_raise`), adding `earnings_beat` only if decision 2 is taken and
+examples are labelled.
 
-| source of expectation | available? |
-|---|---|
-| Analyst consensus (e.g. IBES, Zacks) | no — commercial data |
-| Company's own prior guidance | sometimes, in the prior quarter's release |
-| Management's stated expectation in the same release | sometimes |
+## 6. What was not done
 
-**Recommendation:** do not attempt `earnings_beat` / `earnings_miss` without a
-consensus source. A model trained on "revenue grew 12%" labelled as a beat would
-learn that growth equals a beat, which is false — a company can grow and still
-miss.
-
-**This class pair should be deferred, not faked.**
-
-## 5. Targeted collection plan
-
-### For `guidance_raise` and `guidance_cut`
-
-1. **Collect 8-K Item 2.02 filings.** These are earnings releases. The existing
-   collector supports form filtering; Item filtering needs a small extension to
-   `app/ingestion/collect.py`.
-2. **Target 20–30 issuers** across sectors, 2 years, to get ~100 releases.
-3. **Extract the guidance sentence** — usually in the outlook section, phrased
-   as "we expect", "we now expect", "we are raising/lowering our outlook".
-4. **Label with the frozen rubric.** A guidance revision is an event when the
-   company states a change in expectation, not when it restates the prior
-   quarter's.
-
-**Expected yield:** roughly 30–50% of earnings releases contain a guidance
-statement. 100 releases should give 30–50 examples, enough for a class.
-
-### For `earnings_beat` and `earnings_miss`
-
-**Defer.** Without consensus data there is no ground truth. Options if the class
-is required later:
-
-1. Buy or license consensus estimates.
-2. Use the company's own prior guidance as the expectation, and label
-   "reported above/below its own prior guidance" — a different, narrower class.
-3. Drop the two classes from the taxonomy.
-
-**Recommendation:** option 3 for now. A six-class taxonomy with real examples
-beats a ten-class taxonomy with four empty classes.
-
-## 6. What this means for the roadmap
-
-- **Phase 2 (binary)** is unaffected. Event vs non-event does not need these
-  classes.
-- **Phase 3** becomes: collect 8-K Item 2.02 filings, label guidance revisions,
-  defer beat/miss.
-- **Phase 5 (multiclass)** should target **six classes**, not ten, until
-  consensus data exists.
-
-## 7. What was not done
-
-- No filings were collected.
-- No labels were created.
-- No examples were synthesised.
-
-The counts in section 2 are rule matches, not events. They are reported to show
-that the vocabulary is present and the rules are wrong, not to suggest the
-classes are populated.
+- No new filings collected; no labels created; no examples synthesised.
+- The rubric was not changed; §5 step 2 is a proposal for the user.
+- The other 775 indexed 8-Ks were not downloaded, so their item mix is unknown.

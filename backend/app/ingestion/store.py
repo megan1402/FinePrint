@@ -133,6 +133,45 @@ def display_path(path: Path) -> str:
         return str(resolved)
 
 
+#: Suffixes of stored filing documents; anything else in a filing's folder
+#: (images, ``.DS_Store``) is not text to extract from.
+DOCUMENT_SUFFIXES: frozenset[str] = frozenset({".htm", ".html", ".txt"})
+
+
+def filing_documents(local_path: object) -> list[Path]:
+    """Return a saved filing's documents: the primary first, then its exhibits.
+
+    ``local_path`` is the index's ``local_path`` column — relative to the
+    project root, absolute, or missing. The collector saves exhibits (an 8-K's
+    ``EX-99.1``) in the same folder as the primary document, so they are found
+    as its siblings.
+
+    This matters most for 8-Ks: the primary document of an earnings release
+    is a cover page that says "see Exhibit 99.1", and the release itself — the
+    results, the outlook, the guidance — is only in the exhibit.
+
+    Returns an empty list when the filing was never saved or the file is gone.
+    """
+    text = _optional_text(local_path)
+    if text is None:
+        return []
+
+    primary = Path(text)
+    if not primary.is_absolute():
+        primary = PROJECT_ROOT / primary
+    if not primary.is_file():
+        return []
+
+    exhibits = sorted(
+        path
+        for path in primary.parent.iterdir()
+        if path != primary
+        and path.is_file()
+        and path.suffix.lower() in DOCUMENT_SUFFIXES
+    )
+    return [primary, *exhibits]
+
+
 def connect(path: Path | None = None) -> sqlite3.Connection:
     """Open (creating if necessary) the index and ensure its schema.
 

@@ -147,8 +147,8 @@ review-dataset: ## Review the flagged rows in the consolidated dataset
 review-status: ## Show how far through the review queue you are
 	cd backend && ../$(PY) -m app.models.review_dataset --status
 
-compare-binary: ## Cross-validate the binary classifiers (needs requirements-train)
-	cd backend && ../$(PY) -m app.models.compare_binary
+compare-binary: ## Phase 2 binary comparison: make compare-binary [DEVICE=mps] [ARGS="--models tfidf"]
+	cd backend && ../$(PY) -m app.models.compare_binary --device $(or $(DEVICE),cpu) $(ARGS)
 
 clean: ## Remove caches and build artefacts
 	rm -rf .pytest_cache .mypy_cache .ruff_cache

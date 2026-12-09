@@ -58,28 +58,26 @@ def collect_events() -> list[DetectedEvent]:
 
     events: list[DetectedEvent] = []
     for row in filings.itertuples(index=False):
-        if not isinstance(row.local_path, str) or not row.local_path:
-            continue
-        path = Path(row.local_path)
-        if not path.is_absolute():
-            path = store.PROJECT_ROOT / path
-        if not path.exists():
+        documents = store.filing_documents(row.local_path)
+        if not documents:
             continue
 
-        text = html_to_text(path.read_text(encoding="utf-8"))
-        sections = as_sections(text)
         as_of = _as_of(row.acceptance_datetime)
         ticker = tickers.get(str(row.cik), str(row.cik))
 
-        for event in extract_events(sections, as_of=as_of):
-            events.append(
-                from_filing_event(
-                    event,
-                    ticker=ticker,
-                    accession_number=str(row.accession_number),
-                    text=text,
+        # The primary document and its exhibits: an 8-K earnings release's
+        # guidance is only in its EX-99.1, never on the cover page.
+        for path in documents:
+            text = html_to_text(path.read_text(encoding="utf-8"))
+            for event in extract_events(as_sections(text), as_of=as_of):
+                events.append(
+                    from_filing_event(
+                        event,
+                        ticker=ticker,
+                        accession_number=str(row.accession_number),
+                        text=text,
+                    )
                 )
-            )
 
     return events
 

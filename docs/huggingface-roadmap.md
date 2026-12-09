@@ -3,9 +3,10 @@
 A plan for turning the LLM-only extractor into a supervised transformer system,
 with DeepSeek demoted to an annotation assistant and comparison baseline.
 
-**Status: Phase 1 complete, Phases 2–7 not started.** The dataset
-consolidation and audit infrastructure is built and tested. No models have been
-trained and no experimental results have been produced.
+**Status (2026-12-10): Phases 1–3 complete, Phases 4–7 not started.** Phase 2
+trained and compared binary classifiers (best F1 0.659; target 0.90 not met).
+Phase 3 traced the four empty classes to a corpus reader that skipped 8-K
+exhibits, now fixed. Next: Phase 4, hybrid extraction.
 
 Approved decisions (2026-11-29): two-stage architecture; fresh test set from
 unused issuers; retain and re-label `events_precision`; CPU-compatible training;
@@ -390,43 +391,54 @@ The rubric now defines both classes and adds a one-label-per-passage rule
 **Also written:** [`missing-categories.md`](missing-categories.md) and
 [`test-set-strategy.md`](test-set-strategy.md).
 
-### Phase 2 — Binary Hugging Face classifier ✅ COMPLETE
+### Phase 2 — Binary Hugging Face classifier ✅ COMPLETE (acceptance not met)
 
 **Built:** `dataset.py`, `crossval.py`, `metrics.py`, `tfidf.py`, `train.py`,
-`compare_binary.py`, `tests/test_training.py`.
+`baselines.py`, `compare_binary.py`, `tests/test_training.py`,
+`tests/test_phase2.py`.
 
-**Result** (see [`binary-comparison.md`](binary-comparison.md)):
+**Result** (2026-12-09 re-run with nested thresholds, cached resumable fits;
+see [`binary-comparison.md`](binary-comparison.md)). Pooled out-of-fold at
+threshold 0.5:
 
-| model | F1 | PR AUC |
-|---|---|---|
-| TF-IDF + logistic regression | 0.605 ± 0.189 | 0.699 ± 0.204 |
-| FinBERT (binary head) | 0.656 ± 0.098 | 0.685 ± 0.164 |
-| DistilBERT (binary head) | 0.599 ± 0.090 | 0.737 ± 0.115 |
+| model | precision | recall | F1 | ROC AUC |
+|---|---|---|---|---|
+| TF-IDF + logistic regression | 0.757 | 0.583 | 0.659 | 0.863 |
+| FinBERT (binary head) | 0.556 | 0.625 | 0.588 | 0.873 |
+| DistilBERT (binary head) | 0.559 | 0.688 | 0.617 | 0.892 |
 
-**Acceptance not met.** The target was F1 ≥ 0.90; the best is 0.656. The
+**Acceptance not met.** The target was F1 ≥ 0.90; the best is 0.659. The
 differences between models are smaller than the fold variance, so no model is
-clearly best.
+clearly best. DistilBERT is the most stable across folds.
 
-**Why:** 48 positives is too few. The task also requires distinguishing dated
-from undated and current from historical, which bag-of-words and small encoders
-both struggle with.
+**Why:** 48 positives is too few, and the shared error — dated but historical
+events — needs the filing date, which the model does not see.
 
-**Recommendation:** expand the dataset before choosing a model. Re-run at 150+
-positives.
+**Recommendation:** expand the dataset (Phase 3 found candidates already on
+disk), add filing context to the input, re-run at 150+ positives. Carry TF-IDF
+and DistilBERT into Phase 4.
 
-### Phase 3 — Investigate missing event categories
+### Phase 3 — Investigate missing event categories ✅ COMPLETE
 
-**Tasks**
-1. Determine why `guidance_raise`, `guidance_cut`, `earnings_beat` and
-   `earnings_miss` have no examples: candidate generation, sampling, filing
-   selection, rubric definition, or the filings themselves.
-2. Check whether 8-K earnings releases and outlook disclosures are in the
-   corpus at all.
-3. Propose a targeted collection strategy.
+**Built:** `store.filing_documents()`; all corpus readers now scan 8-K
+exhibits. Findings in [`missing-categories.md`](missing-categories.md).
 
-**Acceptance:** a written finding per class, with evidence from the corpus.
+**Findings:**
 
-**Effort:** 1 day.
+- **Root cause was a bug, not the corpus.** 24 earnings releases (8-K Item
+  2.02, EX-99.1) were on disk, but the readers only opened the 8-K cover page.
+  Fixed and tested.
+- `guidance_raise`: present (META expense/tax outlook raises); the rubric does
+  not say whether a raised *expense* outlook counts.
+- `guidance_cut`: absent from these 24 releases; needs wider collection.
+- `earnings_beat`: present only as "beat own guidance" (AMD, Intel, Microsoft);
+  no release mentions consensus.
+- `earnings_miss`: absent; companies do not state misses. Defer.
+
+**Acceptance:** met — a written finding per class with corpus evidence.
+
+**Open for the user:** two rubric decisions (`missing-categories.md` §5 step 2)
+before the guidance and beat classes are labelled.
 
 ### Phase 4 — Hybrid extraction
 

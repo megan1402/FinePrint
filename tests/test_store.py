@@ -228,3 +228,48 @@ def test_display_path_is_relative_inside_the_project():
 
 def test_display_path_stays_absolute_outside_the_project(tmp_path: Path):
     assert store.display_path(tmp_path) == str(tmp_path.resolve())
+
+
+# --- filing_documents: the primary document plus its stored exhibits -------
+
+
+def test_filing_documents_lists_primary_first_then_exhibits(tmp_path: Path):
+    folder = tmp_path / "1045810" / "000104581026000088"
+    folder.mkdir(parents=True)
+    primary = folder / "nvda-20261117.htm"
+    primary.write_text("<p>Item 2.02 see Exhibit 99.1</p>", encoding="utf-8")
+    exhibit = folder / "q3fy27pr.htm"
+    exhibit.write_text("<p>Outlook</p>", encoding="utf-8")
+
+    assert store.filing_documents(str(primary)) == [primary, exhibit]
+
+
+def test_filing_documents_ignores_non_document_files(tmp_path: Path):
+    primary = tmp_path / "acme-8k.htm"
+    primary.write_text("x", encoding="utf-8")
+    (tmp_path / ".DS_Store").write_text("x", encoding="utf-8")
+    (tmp_path / "logo.jpg").write_bytes(b"\xff")
+
+    assert store.filing_documents(str(primary)) == [primary]
+
+
+def test_filing_documents_without_exhibits_is_the_primary_alone(tmp_path: Path):
+    primary = tmp_path / "acme-10q.htm"
+    primary.write_text("x", encoding="utf-8")
+
+    assert store.filing_documents(str(primary)) == [primary]
+
+
+@pytest.mark.parametrize("local_path", [None, "", float("nan")])
+def test_filing_documents_of_an_unsaved_filing_is_empty(local_path: object):
+    assert store.filing_documents(local_path) == []
+
+
+def test_filing_documents_of_a_missing_file_is_empty(tmp_path: Path):
+    assert store.filing_documents(str(tmp_path / "gone.htm")) == []
+
+
+def test_filing_documents_resolves_relative_paths_against_the_project_root():
+    # The index stores paths relative to the project root; the root has no
+    # .htm/.html/.txt siblings, so only the primary document comes back.
+    assert store.filing_documents("conftest.py") == [store.PROJECT_ROOT / "conftest.py"]

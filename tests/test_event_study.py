@@ -258,3 +258,48 @@ def test_summary_has_a_stable_shape():
 def test_summary_requires_return_columns():
     with pytest.raises(ValueError, match="return_1d"):
         summarise_events(pd.DataFrame({"event_type": ["acquisition"]}))
+
+
+# --- events_from_index reads exhibits, not only the cover page --------------
+
+
+def test_events_from_index_reads_an_8k_exhibit(tmp_path):
+    """An earnings release's guidance is in EX-99.1, not on the 8-K cover."""
+    from app.ingestion import store
+    from app.quant.event_study import events_from_index
+
+    accession = "0000000001-26-000009"
+    folder = tmp_path / "1" / accession.replace("-", "")
+    folder.mkdir(parents=True)
+    cover = folder / "acme-8k.htm"
+    cover.write_text(
+        "<p>Item 2.02 Results of Operations and Financial Condition</p>"
+        "<p>See the press release attached as Exhibit 99.1.</p>",
+        encoding="utf-8",
+    )
+    (folder / "ex991.htm").write_text(
+        "<p>On April 26, 2026, Acme raised its full-year revenue guidance "
+        "to $10 billion.</p>",
+        encoding="utf-8",
+    )
+
+    conn = store.connect(tmp_path / "filings.db")
+    try:
+        filing = {
+            "accession_number": accession,
+            "form": "8-K",
+            "filing_date": "2026-04-26",
+            "report_date": "2026-04-26",
+            "acceptance_datetime": "2026-04-26T20:05:00.000Z",
+            "primary_document": cover.name,
+            "url": "https://www.sec.gov/Archives/edgar/data/1/x/acme-8k.htm",
+        }
+        store.upsert_filings(conn, "1", pd.DataFrame([filing]))
+        store.mark_saved(conn, accession, cover)
+
+        events, used = events_from_index(conn, cik="1", ticker="ACME")
+    finally:
+        conn.close()
+
+    assert used == 1
+    assert "guidance_raise" in set(events["event_type"])

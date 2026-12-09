@@ -16,19 +16,26 @@ Grouping
 Cross-validation must not put two rows from the same issuer, or two
 near-duplicate sentences, on opposite sides of a fold. The group key is the
 same connected component :mod:`app.models.split_dataset` uses, so the CV folds
-and the held-out split agree about what "related" means.
+and the held-out split agree about what "related" means. Grouping by issuer
+also keeps every filing, and every event an issuer reports more than once, on
+one side of a fold.
+
+Rows with no ticker would otherwise each form a group of one. Their issuer is
+recovered from provenance where it is known (:data:`PROVENANCE_TICKERS`); any
+that remain are grouped by source file, which is conservative: it can only
+merge groups, never split them.
 """
 
 from __future__ import annotations
 
 import json
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 from app.evaluation.gold import NONE_LABEL, SKIP_LABEL
-from app.models.consolidate import DEFAULT_OUTPUT_DIR
+from app.models.consolidate import DEFAULT_OUTPUT_DIR, CanonicalSnippet
 from app.models.split_dataset import (
     DEFAULT_NEAR_DUPLICATE_THRESHOLD,
     _load_dataset,
@@ -43,6 +50,12 @@ EVENT: Final[int] = 1
 
 #: The negative class.
 NON_EVENT: Final[int] = 0
+
+#: Issuer of source files whose rows carry no ticker. ``events_gold`` was mined
+#: from four NVDA filings (commit ``2a66eb3``) and stores no ticker or
+#: accession number. Without this its 56 rows are 56 singleton groups, free to
+#: land in a different fold from the NVDA rows of other files.
+PROVENANCE_TICKERS: Final[dict[str, str]] = {"events_gold": "NVDA"}
 
 
 @dataclass(frozen=True)
@@ -60,7 +73,15 @@ class Example:
     group:
         The CV group key. Rows sharing a group never straddle a fold.
     ticker:
-        The issuer, when known.
+        The issuer, when known (or recovered from provenance).
+    reviewed_label:
+        The fine-grained label after review, e.g. ``acquisition``.
+    original_labels:
+        Every source file's label before review, in source order.
+    source_files, source_ids:
+        Provenance, in source order.
+    section_key:
+        The filing section of the first source that records one.
     """
 
     canonical_id: str
@@ -68,6 +89,11 @@ class Example:
     label: int
     group: str
     ticker: str | None
+    reviewed_label: str = ""
+    original_labels: tuple[str | None, ...] = ()
+    source_files: tuple[str, ...] = ()
+    source_ids: tuple[str, ...] = ()
+    section_key: str | None = None
 
 
 def load_examples(
@@ -90,8 +116,9 @@ def load_examples(
     if not path.exists():
         raise FileNotFoundError(f"{path} does not exist. Run `make consolidate` first.")
 
-    snippets = _load_dataset(path)
+    snippets = [_with_provenance_ticker(snippet) for snippet in _load_dataset(path)]
     groups = group_near_duplicates(snippets, threshold=near_duplicate_threshold)
+    provenance = _provenance(path)
 
     examples: list[Example] = []
     for snippet in snippets:
@@ -108,10 +135,55 @@ def load_examples(
                 label=label,
                 group=groups[snippet.canonical_id],
                 ticker=_first_ticker(snippet),
+                reviewed_label=snippet.label,
+                original_labels=tuple(
+                    provenance[snippet.canonical_id].get("original_labels", ())
+                ),
+                source_files=tuple(r.source_file for r in snippet.sources),
+                source_ids=tuple(r.source_id for r in snippet.sources),
+                section_key=next(
+                    (
+                        key
+                        for key in provenance[snippet.canonical_id].get(
+                            "section_keys", ()
+                        )
+                        if key
+                    ),
+                    None,
+                ),
             )
         )
 
     return examples
+
+
+def _with_provenance_ticker(snippet: CanonicalSnippet) -> CanonicalSnippet:
+    """Fill a missing ticker from :data:`PROVENANCE_TICKERS`, else the file.
+
+    The pseudo-ticker ``source:<file>`` groups the remaining untickered rows of
+    one file together rather than leaving each in a group of its own.
+    """
+    if any(record.ticker for record in snippet.sources):
+        return snippet
+    files = {record.source_file for record in snippet.sources}
+    tickers = {PROVENANCE_TICKERS.get(name) for name in files}
+    fallback = (
+        tickers.pop()
+        if len(tickers) == 1 and None not in tickers
+        else "source:" + "+".join(sorted(files))
+    )
+    sources = tuple(replace(record, ticker=fallback) for record in snippet.sources)
+    return replace(snippet, sources=sources)
+
+
+def _provenance(path: Path) -> dict[str, dict[str, Any]]:
+    """``canonical_id -> raw row``, for the fields the snippet model drops."""
+    rows: dict[str, dict[str, Any]] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            payload = json.loads(line)
+            rows[payload["canonical_id"]] = payload
+    return rows
 
 
 def _first_ticker(snippet: object) -> str | None:

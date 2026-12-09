@@ -45,3 +45,6 @@ data/*
 # tracked. See docs/huggingface-roadmap.md section 6.
 models/*
 !models/.gitkeep
+
+# --- AI assistant context ---
+CLAUDE.md

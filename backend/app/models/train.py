@@ -22,10 +22,19 @@ Class imbalance
 computed from the training fold only — computing it from the whole dataset
 would leak the validation distribution into training.
 
+No early stopping
+-----------------
+The recipe is fixed in advance: a set number of epochs, a linear learning-rate
+schedule, and the weights from the final epoch. The validation fold is used for
+one thing only — scoring the finished model. Choosing the epoch by validation
+loss would tune on the fold being reported, and the reported score would be
+optimistic.
+
 Reproducibility
 ---------------
 Seeds are set for Python, NumPy and torch. CPU training is deterministic for
-these models; GPU training is not, and the config records which was used.
+these models; MPS and CUDA are not bit-for-bit, and the config records which
+device was used.
 """
 
 from __future__ import annotations
@@ -45,16 +54,24 @@ from app.models.dataset import EVENT, Example
 FINBERT: Final[str] = "ProsusAI/finbert"
 DISTILBERT: Final[str] = "distilbert/distilbert-base-uncased"
 
-#: Maximum tokens per passage. The snippets are single sentences; 256 is ample
-#: and halves the cost of 512.
-DEFAULT_MAX_LENGTH: Final[int] = 256
+#: Maximum tokens per passage. The longest passage in the dataset is 131
+#: FinBERT tokens and the 99th percentile 117, so 128 truncates at most one.
+DEFAULT_MAX_LENGTH: Final[int] = 128
 
-#: Default training configuration. Chosen for a CPU and 260 training rows.
-DEFAULT_EPOCHS: Final[int] = 5
+#: Pad every batch to a multiple of this. On MPS each distinct tensor shape
+#: compiles and caches a graph; padding to the batch's own longest row creates
+#: dozens of shapes and exhausts an 8 GB machine within one fold.
+PAD_MULTIPLE: Final[int] = 32
+
+#: Default training configuration, fixed before any transformer result was
+#: seen: the standard BERT fine-tuning recipe (2e-5, batch 8, 3 epochs, weight
+#: decay 0.01, 10% linear warm-up) sized for ~240 training rows.
+DEFAULT_EPOCHS: Final[int] = 3
+DEFAULT_WEIGHT_DECAY: Final[float] = 0.01
 DEFAULT_BATCH_SIZE: Final[int] = 8
 DEFAULT_LEARNING_RATE: Final[float] = 2e-5
+DEFAULT_WARMUP_RATIO: Final[float] = 0.1
 DEFAULT_SEED: Final[int] = 20261129
-DEFAULT_PATIENCE: Final[int] = 2
 
 
 @dataclass(frozen=True)
@@ -69,9 +86,10 @@ class TrainingConfig:
     epochs: int = DEFAULT_EPOCHS
     batch_size: int = DEFAULT_BATCH_SIZE
     learning_rate: float = DEFAULT_LEARNING_RATE
+    weight_decay: float = DEFAULT_WEIGHT_DECAY
     max_length: int = DEFAULT_MAX_LENGTH
+    warmup_ratio: float = DEFAULT_WARMUP_RATIO
     seed: int = DEFAULT_SEED
-    patience: int = DEFAULT_PATIENCE
     device: str = "cpu"
     dataset_hash: str = ""
     train_size: int = 0
@@ -91,8 +109,6 @@ class TrainingResult:
     config: TrainingConfig
     validation_probabilities: list[float] = field(default_factory=list)
     validation_labels: list[int] = field(default_factory=list)
-    best_epoch: int = 0
-    best_validation_loss: float = float("inf")
     history: list[dict[str, float]] = field(default_factory=list)
 
 
@@ -158,26 +174,25 @@ def train(
     config: TrainingConfig,
     output_dir: Path | None = None,
 ) -> TrainingResult:
-    """Fine-tune ``config.model_name`` and return validation probabilities.
+    """Fine-tune ``config.model_name`` and score ``validation_examples``.
 
     Parameters
     ----------
     train_examples:
         The training fold.
     validation_examples:
-        The validation fold. Used for early stopping and for the returned
-        probabilities; never for gradient updates.
+        Rows to score with the finished model. Never used for gradient updates,
+        early stopping or any other choice.
     config:
         Hyperparameters and provenance.
     output_dir:
         Where to save the checkpoint. ``None`` keeps it in memory only, which
-        is what cross-validation wants — five folds should not write five
-        checkpoints.
+        is what cross-validation wants.
 
     Returns
     -------
     TrainingResult
-        Validation probabilities, labels and the training history.
+        Validation probabilities, labels and the training-loss history.
 
     Raises
     ------
@@ -204,87 +219,69 @@ def train(
     )
     model.to(config.device)
 
-    train_encodings = tokenizer(
-        [example.text for example in train_examples],
-        truncation=True,
-        padding=True,
-        max_length=config.max_length,
-        return_tensors="pt",
-    )
-    validation_encodings = tokenizer(
-        [example.text for example in validation_examples],
-        truncation=True,
-        padding=True,
-        max_length=config.max_length,
-        return_tensors="pt",
-    )
-
+    texts = [example.text for example in train_examples]
     train_labels = torch.tensor([example.label for example in train_examples])
-    validation_labels = torch.tensor([example.label for example in validation_examples])
 
+    # Weights from this training fold only.
     weights = torch.tensor(class_weights([e.label for e in train_examples]))
-    loss_fn = torch.nn.CrossEntropyLoss(weight=weights)
+    loss_fn = torch.nn.CrossEntropyLoss(weight=weights.to(config.device))
 
-    optimizer = torch.optim.AdamW(model.parameters(), lr=config.learning_rate)
+    optimizer = torch.optim.AdamW(
+        model.parameters(),
+        lr=config.learning_rate,
+        weight_decay=config.weight_decay,
+    )
+    steps_per_epoch = -(-len(train_examples) // config.batch_size)
+    total_steps = steps_per_epoch * config.epochs
+    scheduler = transformers.get_linear_schedule_with_warmup(
+        optimizer,
+        num_warmup_steps=int(total_steps * config.warmup_ratio),
+        num_training_steps=total_steps,
+    )
 
     result = TrainingResult(config=config)
-    best_state: dict[str, Any] | None = None
-    epochs_without_improvement = 0
+    generator = torch.Generator().manual_seed(config.seed)
 
     for epoch in range(1, config.epochs + 1):
         model.train()
-        permutation = torch.randperm(len(train_examples))
+        permutation = torch.randperm(len(train_examples), generator=generator)
         epoch_loss = 0.0
 
         for start in range(0, len(train_examples), config.batch_size):
-            indices = permutation[start : start + config.batch_size]
-            batch = {key: value[indices] for key, value in train_encodings.items()}
-            labels = train_labels[indices]
+            indices = permutation[start : start + config.batch_size].tolist()
+            batch = tokenizer(
+                [texts[index] for index in indices],
+                truncation=True,
+                padding=True,
+                max_length=config.max_length,
+                pad_to_multiple_of=PAD_MULTIPLE,
+                return_tensors="pt",
+            ).to(config.device)
+            labels = train_labels[indices].to(config.device)
 
             optimizer.zero_grad()
             outputs = model(**batch)
             loss = loss_fn(outputs.logits, labels)
             loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             optimizer.step()
+            scheduler.step()
             epoch_loss += float(loss.item()) * len(indices)
 
-        model.eval()
-        with torch.no_grad():
-            validation_outputs = model(**validation_encodings)
-            validation_loss = float(
-                loss_fn(validation_outputs.logits, validation_labels).item()
-            )
-
         result.history.append(
-            {
-                "epoch": float(epoch),
-                "train_loss": epoch_loss / len(train_examples),
-                "validation_loss": validation_loss,
-            }
+            {"epoch": float(epoch), "train_loss": epoch_loss / len(train_examples)}
         )
-
-        if validation_loss < result.best_validation_loss:
-            result.best_validation_loss = validation_loss
-            result.best_epoch = epoch
-            best_state = {
-                key: value.detach().clone() for key, value in model.state_dict().items()
-            }
-            epochs_without_improvement = 0
-        else:
-            epochs_without_improvement += 1
-            if epochs_without_improvement >= config.patience:
-                break
-
-    if best_state is not None:
-        model.load_state_dict(best_state)
+        release_memory(config.device)
 
     model.eval()
-    with torch.no_grad():
-        logits = model(**validation_encodings).logits
-        probabilities = torch.softmax(logits, dim=-1)[:, EVENT]
-
-    result.validation_probabilities = [float(p) for p in probabilities]
-    result.validation_labels = [int(label) for label in validation_labels]
+    result.validation_probabilities = predict(
+        tokenizer,
+        model,
+        [example.text for example in validation_examples],
+        max_length=config.max_length,
+        device=config.device,
+    )
+    result.validation_labels = [example.label for example in validation_examples]
 
     if output_dir is not None:
         output_dir.mkdir(parents=True, exist_ok=True)
@@ -294,7 +291,23 @@ def train(
             config.to_json(), encoding="utf-8"
         )
 
+    # Cross-validation builds dozens of models in one process. Without this the
+    # MPS allocator keeps every one's memory cached and runs out after a fold.
+    del model, optimizer, scheduler
+    release_memory(config.device)
     return result
+
+
+def release_memory(device: str) -> None:
+    """Return cached accelerator memory after a model is discarded."""
+    import gc
+
+    gc.collect()
+    torch = _require_torch()
+    if device.startswith("mps"):
+        torch.mps.empty_cache()
+    elif device.startswith("cuda"):
+        torch.cuda.empty_cache()
 
 
 def load_for_inference(model_dir: Path, *, device: str = "cpu") -> Any:
@@ -322,21 +335,24 @@ def predict(
     *,
     max_length: int = DEFAULT_MAX_LENGTH,
     device: str = "cpu",
+    batch_size: int = 16,
 ) -> list[float]:
-    """Probability of the event class for each text."""
+    """Probability of the event class for each text, in input order."""
     torch = _require_torch()
 
-    encodings = tokenizer(
-        list(texts),
-        truncation=True,
-        padding=True,
-        max_length=max_length,
-        return_tensors="pt",
-    )
-    encodings = {key: value.to(device) for key, value in encodings.items()}
+    probabilities: list[float] = []
+    for start in range(0, len(texts), batch_size):
+        encodings = tokenizer(
+            list(texts[start : start + batch_size]),
+            truncation=True,
+            padding=True,
+            max_length=max_length,
+            pad_to_multiple_of=PAD_MULTIPLE,
+            return_tensors="pt",
+        ).to(device)
+        with torch.no_grad():
+            logits = model(**encodings).logits
+            batch = torch.softmax(logits.float(), dim=-1)[:, EVENT]
+        probabilities.extend(float(p) for p in batch.cpu().tolist())
 
-    with torch.no_grad():
-        logits = model(**encodings).logits
-        probabilities = torch.softmax(logits, dim=-1)[:, EVENT]
-
-    return [float(p) for p in probabilities]
+    return probabilities
