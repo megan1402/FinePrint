@@ -97,6 +97,10 @@ class QueueItem:
     reasons: tuple[str, ...]
     labels: tuple[str, ...]
     sources: tuple[dict[str, object], ...]
+    #: Order within a priority (lower first); set by targeted queues.
+    rank: int = 0
+    #: Extra lines to show the reviewer: filing dates, model answers, context.
+    details: tuple[str, ...] = ()
 
     @property
     def original_label(self) -> str | None:
@@ -185,10 +189,12 @@ def load_queue(path: Path = DEFAULT_QUEUE_PATH) -> list[QueueItem]:
                 reasons=tuple(payload["reasons"]),
                 labels=tuple(payload["labels"]),
                 sources=tuple(payload.get("sources", [])),
+                rank=int(payload.get("rank", 0)),
+                details=tuple(payload.get("details", [])),
             )
         )
 
-    items.sort(key=lambda item: (item.priority, item.canonical_id))
+    items.sort(key=lambda item: (item.priority, item.rank, item.canonical_id))
     return items
 
 
@@ -400,6 +406,8 @@ def _print_item(
 
     print(f"  existing: {', '.join(item.labels) if item.labels else '(none)'}")
     print(f"  {text}")
+    for line in item.details:
+        print(f"  {line}")
 
     if len(item.sources) > 1:
         print("  provenance:")

@@ -274,3 +274,17 @@ def test_first_source_value_finds_the_ticker():
 
 def test_first_source_value_returns_none_when_absent():
     assert mod._first_source_value(item(), "ticker") is None
+
+
+def test_load_queue_orders_by_rank_and_keeps_details(tmp_path: Path):
+    row = {"text": "T.", "reasons": ["shared_model_error"], "labels": ["none"]}
+    path = write_queue(
+        tmp_path / "queue.jsonl",
+        {**row, "canonical_id": "a", "rank": 2, "details": ["flash: none"]},
+        {**row, "canonical_id": "b", "rank": 0},
+    )
+
+    items = mod.load_queue(path)
+
+    assert [item.canonical_id for item in items] == ["b", "a"]
+    assert items[1].details == ("flash: none",)

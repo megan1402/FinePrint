@@ -573,9 +573,24 @@ off-peak, approved budget USD 1.40). PROVISIONAL until the gold re-review.**
 - Provisional recommendation: teacher = `deepseek-flash`. Its accuracy is no
   worse than v4-pro's, at about one-sixth the cost.
 
-**Remaining:** extend the re-review queue to the rubric-affected rows the
-flagger missed, finish the human re-review, re-score both models (no API
-calls), and confirm the teacher choice.
+**Targeted gold review (no API calls, no label changed automatically):**
+`make teacher-review-queue` writes `data/consolidated/teacher_review_queue.jsonl`,
+77 rows. Each row shows the gold label, both models' answers with tags and
+dates, the filing's dates and covered period, the stored context, and why it was
+queued. Rows are ranked:
+1. historical-rule conflicts that both models also miss (16);
+2. other historical-rule conflicts (3);
+3. other shared model errors (9);
+4. disagreements between the models (10);
+5. remaining rows from the 28-row rubric queue (19);
+6. a seeded sample of 20 rows where both models agree with gold (10 events,
+   10 `none`).
+
+Review with `make review-teacher`, the existing CLI. Verdicts go to
+`rubric_reviewed.jsonl`. Then `make teacher-rescore` applies them and re-scores
+both models from their cached answers.
+
+**Remaining:** the human review, the re-score, and confirming the teacher.
 
 
 **Tasks**

@@ -7,7 +7,7 @@ BIN    := $(VENV)/bin
 PY     := $(BIN)/python
 
 .DEFAULT_GOAL := help
-.PHONY: help setup test lint format typecheck check run run-sec index review unlabel score sample-events sample-holdout review-holdout split-holdout review-development review-test review-precision precision relabel sample-passages review-passages recall filter-passages review-events recall-events compare score-model threshold annotate-dry annotate annotate-holdout study study-all collect consolidate split-dataset review-dataset review-status compare-binary hybrid rubric-review-queue review-rubric gold-estimate gold-run gold-score clean
+.PHONY: help setup test lint format typecheck check run run-sec index review unlabel score sample-events sample-holdout review-holdout split-holdout review-development review-test review-precision precision relabel sample-passages review-passages recall filter-passages review-events recall-events compare score-model threshold annotate-dry annotate annotate-holdout study study-all collect consolidate split-dataset review-dataset review-status compare-binary hybrid rubric-review-queue review-rubric teacher-review-queue review-teacher teacher-rescore gold-estimate gold-run gold-score clean
 
 help: ## List available targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -155,6 +155,22 @@ review-rubric: ## Review the rows flagged by rubric-review-queue; verdicts to ru
 		--queue ../data/consolidated/rubric_review_queue.jsonl \
 		--reviewed ../data/consolidated/rubric_reviewed.jsonl \
 		--progress ../data/consolidated/rubric_progress.json
+
+teacher-review-queue: ## Queue gold rows that may conflict with the rubric (cached answers, no API)
+	cd backend && ../$(PY) -m app.models.teacher_review
+
+review-teacher: ## Review teacher_review_queue; verdicts to rubric_reviewed.jsonl (labels change only by your verdict)
+	cd backend && ../$(PY) -m app.models.review_dataset \
+		--queue ../data/consolidated/teacher_review_queue.jsonl \
+		--reviewed ../data/consolidated/rubric_reviewed.jsonl \
+		--progress ../data/consolidated/teacher_review_progress.json
+
+teacher-rescore: ## After review: apply verdicts, re-score both teachers on corrected gold (no API)
+	cd backend && ../$(PY) -m app.models.consolidate
+	cd backend && ../$(PY) -m app.annotation.gold_eval compare \
+		../tests/fixtures/llm_gold_deepseek-flash_2026-12-10.1.jsonl \
+		../tests/fixtures/llm_gold_deepseek-v4-pro_2026-12-10.1.jsonl \
+		--review-queue ../data/consolidated/teacher_review_queue.jsonl
 
 gold-estimate: ## Phase 5: measure gold prompts and estimate cost (no API call)
 	cd backend && ../$(PY) -m app.annotation.gold_eval estimate $(ARGS)
