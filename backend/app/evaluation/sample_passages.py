@@ -27,6 +27,7 @@ from app.evaluation.passages import (
     sample_passages,
     to_snippets,
 )
+from app.evaluation.reserved import drop_reserved
 from app.extraction.events import extract_events
 from app.extraction.html import html_to_text
 from app.extraction.sections import as_sections
@@ -47,6 +48,9 @@ def collect_documents() -> list[tuple[str, str, str, str]]:
         companies = store.get_companies(connection)
     finally:
         connection.close()
+
+    # The Phase 9 test issuers never enter labelling or training data.
+    filings = drop_reserved(filings, companies)
 
     tickers = dict(zip(companies["cik"], companies["ticker"], strict=True))
     documents: list[tuple[str, str, str, str]] = []

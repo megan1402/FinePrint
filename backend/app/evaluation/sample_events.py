@@ -21,6 +21,7 @@ from pathlib import Path
 import pandas as pd
 
 from app.evaluation.gold import save_gold
+from app.evaluation.reserved import drop_reserved
 from app.evaluation.sampling import (
     DEFAULT_SEED,
     DetectedEvent,
@@ -51,6 +52,9 @@ def collect_events() -> list[DetectedEvent]:
         companies = store.get_companies(connection)
     finally:
         connection.close()
+
+    # The Phase 9 test issuers never enter labelling or training data.
+    filings = drop_reserved(filings, companies)
 
     # One lookup table, not one query per event: the corpus has hundreds of
     # filings and reconnecting for each would dominate the runtime.

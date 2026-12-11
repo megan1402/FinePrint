@@ -1,0 +1,90 @@
+{
+ "requested_model": "deepseek-flash",
+ "prompt_version": "2026-12-10.1",
+ "rubric_version": "edff1adad239",
+ "temperature": 0.0,
+ "prices_usd_per_million": {
+  "input_cache_miss": 0.15,
+  "input_cache_hit": 0.003,
+  "output": 0.6,
+  "source": "https://api-docs.deepseek.com/quick_start/pricing/ (off-peak, read 2026-12-10)"
+ },
+ "dataset": "data/consolidated/dataset.jsonl",
+ "git_commit": "76cafdd2d08329c67ad61bc96b37e166c01d602c",
+ "gold_rows": 297,
+ "annotations_file": "llm_gold_deepseek-flash_2026-12-10.1.jsonl",
+ "usage_file": "llm_gold_deepseek-flash_2026-12-10.1.usage.jsonl",
+ "prompt_snapshot": "prompts/2026-12-10.1.md",
+ "total_usd": 0.122216,
+ "runs": [
+  {
+   "max_tokens": 1024,
+   "started": "2026-12-09T17:12:52+00:00",
+   "finished": "2026-12-09T17:12:54+00:00",
+   "annotated": 1,
+   "failed": 0,
+   "api_calls": 1,
+   "usage_totals": {
+    "prompt_tokens": 3840,
+    "completion_tokens": 169,
+    "total_tokens": 4009,
+    "prompt_cache_hit_tokens": 0,
+    "prompt_cache_miss_tokens": 3840
+   },
+   "usd": 0.000677,
+   "budget_usd": 0.27,
+   "served_models": [
+    "deepseek-flash"
+   ],
+   "system_fingerprints": [
+    "bc19ba97cbe016479903222bb1578db6"
+   ]
+  },
+  {
+   "max_tokens": 1024,
+   "started": "2026-12-09T17:13:02+00:00",
+   "finished": "2026-12-09T17:27:24+00:00",
+   "annotated": 280,
+   "failed": 16,
+   "api_calls": 348,
+   "usage_totals": {
+    "prompt_tokens": 1376266,
+    "completion_tokens": 133861,
+    "total_tokens": 1510127,
+    "prompt_cache_hit_tokens": 1178355,
+    "prompt_cache_miss_tokens": 197911
+   },
+   "usd": 0.113538,
+   "budget_usd": 0.2693,
+   "served_models": [
+    "deepseek-flash"
+   ],
+   "system_fingerprints": [
+    "bc19ba97cbe016479903222bb1578db6"
+   ]
+  },
+  {
+   "started": "2026-12-09T17:28:52+00:00",
+   "finished": "2026-12-09T17:29:53+00:00",
+   "annotated": 16,
+   "failed": 0,
+   "api_calls": 16,
+   "usage_totals": {
+    "prompt_tokens": 63721,
+    "completion_tokens": 12426,
+    "total_tokens": 76147,
+    "prompt_cache_hit_tokens": 61308,
+    "prompt_cache_miss_tokens": 2413
+   },
+   "usd": 0.008001,
+   "budget_usd": 0.1558,
+   "max_tokens": 4096,
+   "served_models": [
+    "deepseek-flash"
+   ],
+   "system_fingerprints": [
+    "bc19ba97cbe016479903222bb1578db6"
+   ]
+  }
+ ]
+}

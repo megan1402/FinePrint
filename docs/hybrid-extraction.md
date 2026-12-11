@@ -3,9 +3,14 @@
 Phase 4 of the Hugging Face roadmap: should a cheap binary classifier filter
 passages before DeepSeek classifies them?
 
-**Decision: no hybrid for now. DeepSeek alone stays the extractor.** Revisit
-when candidate volume makes LLM cost matter, or when the dataset reaches 150+
-positives (2026-12-10).
+**Decision: no hybrid for now.** Revisit when candidate volume makes LLM cost
+matter, or when the dataset reaches 150+ positives (2026-12-10).
+
+**Scope of this decision.** It settles only whether to filter in front of
+DeepSeek. DeepSeek remains the extractor **in the interim**. The project goal
+is a fine-tuned Hugging Face pipeline, with DeepSeek as teacher, annotation
+assistant and benchmark. See the revised plan in
+[`huggingface-roadmap.md`](huggingface-roadmap.md) §10.
 
 **Simulated offline: no API calls, no new training.** Run with `make hybrid`;
 output in `data/models/phase4/`.

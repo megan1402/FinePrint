@@ -19,7 +19,7 @@ import os
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Final
+from typing import Any, Final
 
 import requests
 
@@ -87,7 +87,13 @@ class LlmAnnotator:
                 raw = self.transport(prompt)
                 payload = _decode(raw)
                 return parse_annotation(payload, passage_id=passage_id)
-            except (ValueError, json.JSONDecodeError) as exc:
+            except (
+                ValueError,
+                json.JSONDecodeError,
+                # A dropped connection or truncated response is transient:
+                # retry it, and record a failure rather than end the run.
+                requests.RequestException,
+            ) as exc:
                 last_error = exc
                 if attempt < self.attempts:
                     self.sleep(RETRY_BACKOFF_SECONDS * attempt)
@@ -163,6 +169,8 @@ def deepseek_transport(
     model: str = DEFAULT_DEEPSEEK_MODEL,
     *,
     timeout: float = 120.0,
+    on_usage: Callable[[dict[str, Any]], None] | None = None,
+    max_tokens: int = 1024,
 ) -> Transport:
     """Build a transport backed by DeepSeek's OpenAI-compatible API.
 
@@ -173,6 +181,11 @@ def deepseek_transport(
     ``temperature=0`` makes a re-run reproducible, and
     ``response_format={"type": "json_object"}`` asks the API for JSON, which
     removes most of the fenced-code-block noise.
+
+    ``on_usage`` receives the API's ``usage`` object for every call (prompt,
+    completion and cache-hit token counts), plus the served ``model`` and
+    ``system_fingerprint``, so the actual cost and model version of a run can be
+    recorded beside its annotations.
 
     Raises
     ------
@@ -196,13 +209,23 @@ def deepseek_transport(
                 "model": model,
                 "messages": [{"role": "user", "content": prompt}],
                 "temperature": 0.0,
-                "max_tokens": 1024,
+                "max_tokens": max_tokens,
                 "response_format": {"type": "json_object"},
             },
             timeout=timeout,
         )
         response.raise_for_status()
         payload = response.json()
+        usage = payload.get("usage")
+        if on_usage is not None and isinstance(usage, dict):
+            # The served model and fingerprint identify the exact version.
+            on_usage(
+                {
+                    **usage,
+                    "model": payload.get("model"),
+                    "system_fingerprint": payload.get("system_fingerprint"),
+                }
+            )
         return str(payload["choices"][0]["message"]["content"])
 
     return transport

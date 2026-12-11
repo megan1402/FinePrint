@@ -46,6 +46,22 @@ INDEX_LABEL: Final[dict[int, str]] = {
 EVENT_CLASS_SET: Final[frozenset[str]] = frozenset(EVENT_TYPES)
 
 #: ISO date, optionally with a time component the model may include.
+#: Tags from the rubric (``docs/methodology.md`` §1, "Tags", rubric
+#: ``2026-12-10.1``). They record what a single label cannot carry and never
+#: change the label.
+TAGS: Final[tuple[str, ...]] = (
+    "guidance_withdrawal",
+    "guidance_range_change",
+    "expense_guidance_raise",
+    "expense_guidance_cut",
+    "consensus_reference",
+    "guidance_mixed",
+    "secondary_guidance_raise",
+    "secondary_guidance_cut",
+    "historical_restatement",
+)
+_TAG_SET: Final[frozenset[str]] = frozenset(TAGS)
+
 _ISO_DATE_RE: Final[re.Pattern[str]] = re.compile(r"^\d{4}-\d{2}-\d{2}")
 
 
@@ -72,6 +88,9 @@ class Annotation(BaseModel):
         One or two sentences explaining the decision.
     requires_review:
         Set by the model when it is uncertain. Not a calibrated probability.
+    tags:
+        Rubric tags (:data:`TAGS`), de-duplicated in first-seen order. Optional;
+        annotations made before rubric ``2026-12-10.1`` have none.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -84,6 +103,19 @@ class Annotation(BaseModel):
     evidence: str = Field(min_length=1)
     reason: str = Field(min_length=1)
     requires_review: bool = False
+    tags: tuple[str, ...] = ()
+
+    @field_validator("tags", mode="before")
+    @classmethod
+    def _known_tags(cls, value: object) -> object:
+        if value is None:
+            return ()
+        if not isinstance(value, list | tuple):
+            raise ValueError(f"tags must be a list, got {type(value).__name__}.")
+        unknown = [tag for tag in value if tag not in _TAG_SET]
+        if unknown:
+            raise ValueError(f"Unknown tag(s) {unknown!r}; expected some of {TAGS}.")
+        return tuple(dict.fromkeys(value))
 
     @field_validator("event_type")
     @classmethod
@@ -135,8 +167,15 @@ class Annotation(BaseModel):
             raise ValueError(
                 f"{self.event_type!r} is not an event class but is_genuine_event is true."
             )
-        if self.event_type in (NONE_LABEL, SKIP_LABEL) and self.event_date is not None:
-            raise ValueError(f"{self.event_type!r} must not carry an event_date.")
+        if (
+            self.event_type in (NONE_LABEL, SKIP_LABEL)
+            and self.event_date is not None
+            and "historical_restatement" not in self.tags
+        ):
+            # A non-event has nothing to anchor. Drop a stray date rather than
+            # reject a valid label; keep it only for a restated historical
+            # event, where it records when that event happened.
+            object.__setattr__(self, "event_date", None)
         return self
 
 

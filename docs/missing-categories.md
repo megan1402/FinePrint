@@ -174,9 +174,11 @@ In order of cost:
    numeric guidance-vs-actual comparison or a consensus source. Do not label
    growth as a beat.
 
-**For Phase 5:** plan multiclass for six classes (current five with labels plus
-`guidance_raise`), adding `earnings_beat` only if decision 2 is taken and
-examples are labelled.
+**For Phase 8** (event type classification, formerly Phase 5): train only the
+classes that reach the minimum count. Precise definitions for the guidance and
+beat classes, separating expense guidance from revenue or earnings guidance and
+consensus beats from guidance beats, are proposed in
+[`huggingface-roadmap.md`](huggingface-roadmap.md) §11 and not yet applied.
 
 ## 6. What was not done
 

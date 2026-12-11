@@ -1,0 +1,44 @@
+{
+ "requested_model": "deepseek-v4-pro",
+ "prompt_version": "2026-12-10.1",
+ "rubric_version": "edff1adad239",
+ "temperature": 0.0,
+ "prices_usd_per_million": {
+  "input_cache_miss": 0.66,
+  "input_cache_hit": 0.022,
+  "output": 1.98,
+  "source": "https://api-docs.deepseek.com/quick_start/pricing/ (off-peak, read 2026-12-10)"
+ },
+ "dataset": "data/consolidated/dataset.jsonl",
+ "git_commit": "76cafdd2d08329c67ad61bc96b37e166c01d602c",
+ "gold_rows": 297,
+ "annotations_file": "llm_gold_deepseek-v4-pro_2026-12-10.1.jsonl",
+ "usage_file": "llm_gold_deepseek-v4-pro_2026-12-10.1.usage.jsonl",
+ "prompt_snapshot": "prompts/2026-12-10.1.md",
+ "total_usd": 0.182278,
+ "runs": [
+  {
+   "started": "2026-12-11T04:00:22+00:00",
+   "finished": "2026-12-11T04:15:36+00:00",
+   "annotated": 64,
+   "failed": 0,
+   "api_calls": 69,
+   "usage_totals": {
+    "prompt_tokens": 274755,
+    "completion_tokens": 78344,
+    "total_tokens": 353099,
+    "prompt_cache_hit_tokens": 241664,
+    "prompt_cache_miss_tokens": 33091
+   },
+   "usd": 0.182278,
+   "budget_usd": 0.3,
+   "max_tokens": 4096,
+   "served_models": [
+    "deepseek-v4-pro"
+   ],
+   "system_fingerprints": [
+    "d400d062347a13495558bb956f2a0a0c"
+   ]
+  }
+ ]
+}

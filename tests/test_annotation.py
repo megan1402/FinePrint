@@ -30,11 +30,18 @@ from app.annotation.llm import (
     build_transport,
     deepseek_transport,
 )
-from app.annotation.prompt import build_prompt, class_list, rubric_version
+from app.annotation.prompt import (
+    FilingInfo,
+    build_prompt,
+    class_list,
+    rubric_text,
+    rubric_version,
+)
 from app.annotation.schema import (
     EVENT_CLASSES,
     INDEX_LABEL,
     LABEL_INDEX,
+    TAGS,
     parse_annotation,
 )
 from app.evaluation.gold import GoldSnippet
@@ -103,12 +110,30 @@ def test_an_event_class_must_be_genuine():
         parse_annotation(valid_payload(is_genuine_event=False), passage_id="p1")
 
 
-def test_none_must_not_carry_a_date():
-    with pytest.raises(ValueError, match="must not carry an event_date"):
-        parse_annotation(
-            valid_payload(label=10, event_type="none", is_genuine_event=False),
-            passage_id="p1",
-        )
+def test_a_date_on_none_is_dropped():
+    """A non-event has no event date to anchor; a stray date is not an error."""
+    annotation = parse_annotation(
+        valid_payload(label=10, event_type="none", is_genuine_event=False),
+        passage_id="p1",
+    )
+
+    assert annotation.event_type == "none"
+    assert annotation.event_date is None
+
+
+def test_a_historical_restatement_keeps_the_restated_date():
+    annotation = parse_annotation(
+        valid_payload(
+            label=10,
+            event_type="none",
+            is_genuine_event=False,
+            event_date="2023-11-22",
+            tags=["historical_restatement"],
+        ),
+        passage_id="p1",
+    )
+
+    assert annotation.event_date == date(2023, 11, 22)
 
 
 def test_a_missing_date_is_allowed():
@@ -548,3 +573,148 @@ def test_disagreements_lists_only_mismatches():
 def test_comparison_requires_scored_snippets():
     with pytest.raises(ValueError, match="No scored snippets"):
         per_class_table([labelled("a", "skip")], {"a": "none"})
+
+
+# --- Rubric 2026-12-10.1: tags, rubric section, filing dates -----------------
+
+
+def test_tags_default_to_empty():
+    annotation = parse_annotation(valid_payload(), passage_id="p1")
+
+    assert annotation.tags == ()
+
+
+def test_known_tags_are_kept_once_in_order():
+    payload = valid_payload(
+        label=10,
+        event_type="none",
+        is_genuine_event=False,
+        event_date=None,
+        tags=["expense_guidance_raise", "guidance_mixed", "expense_guidance_raise"],
+    )
+    annotation = parse_annotation(payload, passage_id="p1")
+
+    assert annotation.tags == ("expense_guidance_raise", "guidance_mixed")
+
+
+def test_unknown_tags_are_rejected():
+    with pytest.raises(ValueError, match="Unknown tag"):
+        parse_annotation(valid_payload(tags=["made_up"]), passage_id="p1")
+
+
+def test_tag_vocabulary_matches_the_rubric():
+    rubric = rubric_text()
+    for tag in TAGS:
+        assert f"`{tag}`" in rubric
+
+
+def test_prompt_embeds_only_the_rubric_section():
+    text = build_prompt(snippet()).text
+
+    assert "Guidance and earnings classes" in text
+    # Section 3 of methodology.md (the event study) is not annotation guidance.
+    assert "Where the clock starts" not in text
+    assert "## 2. Sampling" not in text
+
+
+def test_prompt_includes_form_and_dates_when_known():
+    filing = FilingInfo(form="10-Q", filing_date="2026-10-30", report_date="2026-09-28")
+    text = build_prompt(snippet(), filing=filing).text
+
+    assert "- Form: 10-Q" in text
+    assert "- Filing date: 2026-10-30" in text
+    assert "- Period of report: 2026-09-28" in text
+
+
+def test_prompt_marks_unknown_dates():
+    text = build_prompt(snippet()).text
+
+    assert "- Filing date: unknown" in text
+    assert "- Period of report: unknown" in text
+
+
+def test_output_contract_lists_tags():
+    assert '"tags"' in build_prompt(snippet()).text
+
+
+def test_deepseek_transport_reports_usage(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key")
+    usage = {
+        "prompt_tokens": 1200,
+        "completion_tokens": 90,
+        "prompt_cache_hit_tokens": 1000,
+    }
+
+    class FakeResponse:
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict[str, object]:
+            return {"choices": [{"message": {"content": "{}"}}], "usage": usage}
+
+    monkeypatch.setattr(
+        "app.annotation.llm.requests.post", lambda url, **kwargs: FakeResponse()
+    )
+    seen: list[dict[str, object]] = []
+
+    deepseek_transport(on_usage=seen.append)("prompt")
+
+    assert seen == [usage | {"model": None, "system_fingerprint": None}]
+
+
+def test_batch_passes_filing_dates_to_the_prompt(tmp_path):
+    prompts: list[str] = []
+
+    def transport(prompt: str) -> str:
+        prompts.append(prompt)
+        return json.dumps(valid_payload())
+
+    filing = FilingInfo(form="10-K", filing_date="2027-02-20", report_date="2026-12-31")
+    annotate_batch(
+        [snippet()],
+        annotator=LlmAnnotator(transport=transport, sleep=lambda _: None),
+        model="m",
+        output=tmp_path / "out.jsonl",
+        progress=False,
+        filings={"p1": filing},
+    )
+
+    assert "- Filing date: 2027-02-20" in prompts[0]
+
+
+def test_batch_stops_when_before_each_gives_a_reason(tmp_path):
+    calls: list[str] = []
+
+    def transport(prompt: str) -> str:
+        calls.append(prompt)
+        return json.dumps(valid_payload())
+
+    annotated, failed = annotate_batch(
+        [snippet(id="p1"), snippet(id="p2")],
+        annotator=LlmAnnotator(transport=transport, sleep=lambda _: None),
+        model="m",
+        output=tmp_path / "out.jsonl",
+        progress=False,
+        before_each=lambda pid: "budget spent" if pid == "p2" else None,
+    )
+
+    assert (annotated, failed, len(calls)) == (1, 0, 1)
+
+
+def test_annotator_retries_a_dropped_connection():
+    import requests
+
+    responses: list[object] = [
+        requests.exceptions.ChunkedEncodingError("Response ended prematurely"),
+        json.dumps(valid_payload()),
+    ]
+
+    def transport(prompt: str) -> str:
+        item = responses.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return str(item)
+
+    annotator = LlmAnnotator(transport=transport, sleep=lambda _: None)
+
+    assert annotator.annotate("p", passage_id="p1").event_type == "acquisition"

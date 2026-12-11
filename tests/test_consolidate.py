@@ -547,3 +547,20 @@ def test_recount_updates_the_after_distribution():
     assert recounted.labels_after["acquisition"] == 1
     assert recounted.labels_after["none"] == 0
     assert recounted.scored_after == 1
+
+
+def test_later_verdict_files_override_earlier_ones(tmp_path):
+    from app.models.consolidate import load_verdict_files
+
+    first = tmp_path / "reviewed.jsonl"
+    second = tmp_path / "rubric_reviewed.jsonl"
+    first.write_text(
+        '{"canonical_id": "a", "verdict": "acquisition"}\n'
+        '{"canonical_id": "b", "verdict": "none"}\n',
+        encoding="utf-8",
+    )
+    second.write_text('{"canonical_id": "a", "verdict": "none"}\n', encoding="utf-8")
+
+    merged = load_verdict_files([first, second, tmp_path / "missing.jsonl"])
+
+    assert merged == {"a": "none", "b": "none"}

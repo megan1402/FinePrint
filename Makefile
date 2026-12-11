@@ -7,7 +7,7 @@ BIN    := $(VENV)/bin
 PY     := $(BIN)/python
 
 .DEFAULT_GOAL := help
-.PHONY: help setup test lint format typecheck check run run-sec index review unlabel score sample-events sample-holdout review-holdout split-holdout review-development review-test review-precision precision relabel sample-passages review-passages recall filter-passages review-events recall-events compare score-model threshold annotate-dry annotate annotate-holdout study study-all collect consolidate split-dataset review-dataset review-status compare-binary hybrid clean
+.PHONY: help setup test lint format typecheck check run run-sec index review unlabel score sample-events sample-holdout review-holdout split-holdout review-development review-test review-precision precision relabel sample-passages review-passages recall filter-passages review-events recall-events compare score-model threshold annotate-dry annotate annotate-holdout study study-all collect consolidate split-dataset review-dataset review-status compare-binary hybrid rubric-review-queue review-rubric gold-estimate gold-run gold-score clean
 
 help: ## List available targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -146,6 +146,25 @@ review-dataset: ## Review the flagged rows in the consolidated dataset
 
 review-status: ## Show how far through the review queue you are
 	cd backend && ../$(PY) -m app.models.review_dataset --status
+
+rubric-review-queue: ## Flag gold rows rubric 2026-12-10.1 may relabel (no labels changed)
+	cd backend && ../$(PY) -m app.models.rubric_review
+
+review-rubric: ## Review the rows flagged by rubric-review-queue; verdicts to rubric_reviewed.jsonl
+	cd backend && ../$(PY) -m app.models.review_dataset \
+		--queue ../data/consolidated/rubric_review_queue.jsonl \
+		--reviewed ../data/consolidated/rubric_reviewed.jsonl \
+		--progress ../data/consolidated/rubric_progress.json
+
+gold-estimate: ## Phase 5: measure gold prompts and estimate cost (no API call)
+	cd backend && ../$(PY) -m app.annotation.gold_eval estimate $(ARGS)
+
+gold-run: ## Phase 5: DeepSeek on every gold row: make gold-run MODEL=deepseek-flash (calls the API)
+	cd backend && ../$(PY) -m app.annotation.gold_eval run --model $(MODEL) --confirm-cost $(ARGS)
+
+gold-score: ## Phase 5: score stored gold answers: make gold-score MODEL=deepseek-flash
+	cd backend && ../$(PY) -m app.annotation.gold_eval score \
+		--annotations ../tests/fixtures/llm_gold_$(MODEL)_2026-12-10.1.jsonl
 
 compare-binary: ## Phase 2 binary comparison: make compare-binary [DEVICE=mps] [ARGS="--models tfidf"]
 	cd backend && ../$(PY) -m app.models.compare_binary --device $(or $(DEVICE),cpu) $(ARGS)

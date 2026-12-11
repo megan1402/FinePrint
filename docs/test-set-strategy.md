@@ -125,7 +125,17 @@ The brief is explicit that this does not block Phase 2. The order is:
 
 1. **Now:** collect the filings, so they are in the index.
 2. **Phase 2:** train the binary classifier on the existing consolidated data.
-3. **Phase 6:** label the fresh set, freeze the model, evaluate once.
+3. **Phase 9** (formerly Phase 6): label the fresh set, freeze the model,
+   evaluate once.
+
+Under the revised roadmap (2026-12-10), the fresh issuers are **reserved in
+Phase 5**, before any DeepSeek silver labelling. **Reserved on 2026-12-10:** GS,
+BAC (financials); HON, RTX (industrials); COP, SLB (energy); PFE, MRK
+(healthcare); TMUS, CMCSA (telecoms); TGT, COST (retail). None is in the
+corpus. This replaces the suggested universe above, which included issuers
+already in the corpus (JPM, CAT, GE, XOM, T, HD). The list lives in
+`backend/app/evaluation/reserved.py`. Silver is never drawn from
+them, and DeepSeek and the HF pipeline are scored on identical test rows.
 
 Collecting early is cheap and means the set exists when it is needed. Labelling
 early would risk contaminating it with knowledge from Phase 2.

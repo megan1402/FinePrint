@@ -53,11 +53,13 @@ DEFAULT_OUTPUT_DIR: Final[Path] = (
     Path(__file__).resolve().parents[3] / "data" / "consolidated"
 )
 
-#: The rubric version that introduced the undated-event, unclosed-transaction
-#: and heading rules. Labels written before it may contradict the current
-#: rubric. See ``docs/methodology.md`` and ``PROMPT_VERSION`` in
-#: :mod:`app.annotation.prompt`.
-CURRENT_RUBRIC_VERSION: Final[str] = "2026-11-29.1"
+#: The rubric version stamped on new review verdicts. ``2026-11-29.1``
+#: introduced the undated-event, unclosed-transaction and heading rules;
+#: ``2026-12-10.1`` defines the guidance and earnings classes, tags and the
+#: historical-restatement rule. See ``docs/methodology.md`` and
+#: ``PROMPT_VERSION`` in :mod:`app.annotation.prompt`. Which rows count as
+#: pre-rubric is decided by :data:`PRE_RUBRIC_FILES`, not by this constant.
+CURRENT_RUBRIC_VERSION: Final[str] = "2026-12-10.1"
 
 #: Files whose labels predate :data:`CURRENT_RUBRIC_VERSION`. Every label in
 #: them is flagged for review, not just the ones that visibly conflict.
@@ -556,6 +558,22 @@ def _load_verdicts(path: Path) -> dict[str, str]:
     return verdicts
 
 
+#: Verdict files applied in order; a later file overrides an earlier one, so a
+#: rubric re-review (rubric ``2026-12-10.1``) supersedes the first review.
+DEFAULT_VERDICT_FILES: tuple[str, ...] = ("reviewed.jsonl", "rubric_reviewed.jsonl")
+
+
+def load_verdict_files(paths: Sequence[Path]) -> dict[str, str]:
+    """Merge verdict files in order; later files override earlier ones.
+
+    Missing files are skipped.
+    """
+    merged: dict[str, str] = {}
+    for path in paths:
+        merged.update(_load_verdicts(path))
+    return merged
+
+
 def _recount(snippets: Sequence[CanonicalSnippet], audit: Audit) -> Audit:
     """Recompute the post-consolidation counts after verdicts are applied."""
     after: Counter[str] = Counter()
@@ -584,8 +602,10 @@ def main() -> None:
     parser.add_argument(
         "--reviewed",
         type=Path,
+        nargs="+",
         default=None,
-        help="reviewed.jsonl to apply (default: <output>/reviewed.jsonl if present)",
+        help="verdict files to apply in order, later overriding earlier "
+        "(default: <output>/reviewed.jsonl then <output>/rubric_reviewed.jsonl)",
     )
     args = parser.parse_args()
 
@@ -597,12 +617,15 @@ def main() -> None:
         sources, near_duplicate_threshold=args.near_duplicate_threshold
     )
 
-    reviewed_path = args.reviewed or (args.output / "reviewed.jsonl")
-    verdicts = _load_verdicts(reviewed_path)
+    verdict_paths = args.reviewed or [
+        args.output / name for name in DEFAULT_VERDICT_FILES
+    ]
+    verdicts = load_verdict_files(verdict_paths)
     if verdicts:
         snippets = apply_verdicts(snippets, verdicts)
         audit = _recount(snippets, audit)
-        print(f"applied {len(verdicts)} reviewed verdict(s) from {reviewed_path.name}")
+        names = ", ".join(path.name for path in verdict_paths if path.exists())
+        print(f"applied {len(verdicts)} reviewed verdict(s) from {names}")
 
     write_dataset(snippets, args.output / "dataset.jsonl")
     write_review_queue(snippets, args.output / "review_queue.jsonl")

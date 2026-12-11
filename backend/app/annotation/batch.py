@@ -12,14 +12,14 @@ those, an annotation is an assertion with no provenance.
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
 
 from app.annotation.llm import AnnotationError, LlmAnnotator
-from app.annotation.prompt import build_prompt
+from app.annotation.prompt import FilingInfo, build_prompt
 from app.annotation.schema import Annotation
 from app.evaluation.gold import GoldSnippet
 
@@ -95,6 +95,8 @@ def annotate_batch(
     sampling_method: str = "unknown",
     limit: int | None = None,
     progress: bool = True,
+    filings: Mapping[str, FilingInfo] | None = None,
+    before_each: Callable[[str], str | None] | None = None,
 ) -> tuple[int, int]:
     """Annotate ``snippets``, appending to ``output`` and skipping done ones.
 
@@ -108,6 +110,13 @@ def annotate_batch(
     A failure is recorded and the run continues: one unparseable response should
     not discard an hour of work. Failed passages are simply absent from the
     output, so a re-run retries them.
+
+    ``filings`` maps a snippet id to its filing's form and dates, which the
+    prompt needs for the historical-restatement rule.
+
+    ``before_each`` is called with each passage id before its API call. A
+    non-``None`` return is a reason to stop (a spent budget, a peak-price
+    window): the run ends cleanly, and a re-run resumes where it stopped.
     """
     done = load_done(output)
     pending = [snippet for snippet in snippets if snippet.id not in done]
@@ -120,7 +129,13 @@ def annotate_batch(
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open("a", encoding="utf-8") as handle:
         for index, snippet in enumerate(pending, start=1):
-            prompt = build_prompt(snippet)
+            if before_each is not None:
+                reason = before_each(snippet.id)
+                if reason is not None:
+                    if progress:
+                        print(f"  stopping before {snippet.id}: {reason}")
+                    break
+            prompt = build_prompt(snippet, filing=(filings or {}).get(snippet.id))
             try:
                 annotation = annotator.annotate(prompt.text, passage_id=snippet.id)
             except AnnotationError as exc:

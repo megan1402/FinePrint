@@ -170,7 +170,8 @@ That is not enough for a test set. The options are:
 3. **Accept the current test partition** and document that it has been used for
    model selection.
 
-**Recommendation:** option 1, before Phase 6. It costs a collection run and a
+**Recommendation:** option 1, before Phase 9 (formerly Phase 6). The test
+issuers are reserved in Phase 5, before any silver labelling. It costs a collection run and a
 labelling session, and it is the only way the final number is defensible.
 
 ## 10. What still needs a human
