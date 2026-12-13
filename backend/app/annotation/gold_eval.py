@@ -30,9 +30,10 @@ from __future__ import annotations
 import argparse
 import json
 import subprocess
+import threading
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
@@ -314,8 +315,12 @@ class RunGuard:
 
     ``before_each`` is the batch hook; ``record`` is the transport's usage hook.
     A call is started only if the budget still covers the most expensive call
-    seen so far (or ``first_call_reserve`` before any call), so the budget is
-    never crossed by more than one call's estimation error.
+    seen so far (or ``first_call_reserve`` before any call) for every one of
+    ``concurrency`` calls that may be in flight, so the budget is never crossed
+    by more than the estimation error of those calls.
+
+    Thread-safe: with concurrent workers, ``start`` (called on the worker
+    thread) binds the passage that thread's usage is recorded against.
     """
 
     budget: float
@@ -328,6 +333,9 @@ class RunGuard:
     #: When set, every call's usage is appended here immediately, so a crash
     #: never loses the record of calls already paid for.
     usage_path: Path | None = None
+    concurrency: int = 1
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    _local: threading.local = field(default_factory=threading.local, repr=False)
 
     def __post_init__(self) -> None:
         if self.now is None:
@@ -336,29 +344,37 @@ class RunGuard:
             self.log = []
 
     def reserve(self) -> float:
-        costs = [float(entry["usd"]) for entry in self.log or []]
+        with self._lock:
+            costs = [float(entry["usd"]) for entry in self.log or []]
         return max(costs) if costs else self.first_call_reserve
 
     def before_each(self, passage_id: str) -> str | None:
         if is_peak(self.now()):
             return "peak-price window (UTC); re-run off-peak to resume"
-        if self.spent + self.reserve() > self.budget:
+        needed = self.reserve() * self.concurrency
+        if self.spent + needed > self.budget:
             return (
                 f"budget: spent ${self.spent:.4f} of ${self.budget:.4f}, "
-                f"next call may cost ${self.reserve():.4f}"
+                f"next {self.concurrency} call(s) may cost ${needed:.4f}"
             )
         self.passage = passage_id
         return None
 
+    def start(self, passage_id: str) -> None:
+        """Attribute this thread's next calls to ``passage_id``."""
+        self._local.passage = passage_id
+
     def record(self, usage: Mapping[str, Any]) -> None:
         cost = call_cost(usage, self.prices)
-        self.spent += cost
-        assert self.log is not None
-        entry = {"passage_id": self.passage, **usage, "usd": round(cost, 8)}
-        self.log.append(entry)
-        if self.usage_path is not None:
-            with self.usage_path.open("a", encoding="utf-8") as handle:
-                handle.write(json.dumps(entry) + "\n")
+        passage = getattr(self._local, "passage", None) or self.passage
+        entry = {"passage_id": passage, **usage, "usd": round(cost, 8)}
+        with self._lock:
+            self.spent += cost
+            assert self.log is not None
+            self.log.append(entry)
+            if self.usage_path is not None:
+                with self.usage_path.open("a", encoding="utf-8") as handle:
+                    handle.write(json.dumps(entry) + "\n")
 
 
 # --- Scoring ------------------------------------------------------------------
@@ -521,6 +537,81 @@ def command_estimate(args: argparse.Namespace) -> None:
     print(f"wrote {snapshot}")
 
 
+def write_run_manifest(
+    output: Path,
+    *,
+    guard: RunGuard,
+    model: str,
+    started: str,
+    annotated: int,
+    failed: int,
+    budget_usd: float,
+    max_tokens: int,
+    details: Mapping[str, Any],
+    workers: int = 1,
+) -> tuple[Path, list[dict[str, Any]]]:
+    """Append this run to ``output``'s manifest (created if missing).
+
+    ``details`` are the dataset-specific fields (what was annotated). Returns
+    the manifest path and this run's usage log.
+    """
+    prices = guard.prices
+    usage_path = output.with_suffix(".usage.jsonl")
+    log = guard.log or []
+    totals: Counter[str] = Counter()
+    for entry in log:
+        for key, value in entry.items():
+            if isinstance(value, int) and not isinstance(value, bool):
+                totals[key] += value
+    manifest_path = output.with_suffix(".manifest.json")
+    previous = (
+        json.loads(manifest_path.read_text(encoding="utf-8"))
+        if manifest_path.exists()
+        else {}
+    )
+    runs = [
+        # Runs recorded before the cap was configurable used 1024.
+        *({"max_tokens": 1024, **run} for run in previous.get("runs", [])),
+        {
+            "started": started,
+            "finished": datetime.now(UTC).isoformat(timespec="seconds"),
+            "annotated": annotated,
+            "failed": failed,
+            "api_calls": len(log),
+            "usage_totals": dict(totals),
+            "usd": round(guard.spent, 6),
+            "budget_usd": budget_usd,
+            "max_tokens": max_tokens,
+            "workers": workers,
+            "served_models": sorted({str(e.get("model")) for e in log}),
+            "system_fingerprints": sorted(
+                {str(e.get("system_fingerprint")) for e in log}
+            ),
+        },
+    ]
+    manifest = {
+        "requested_model": model,
+        "prompt_version": PROMPT_VERSION,
+        "rubric_version": rubric_version(),
+        "temperature": 0.0,
+        "prices_usd_per_million": {
+            "input_cache_miss": prices.input,
+            "input_cache_hit": prices.cached_input,
+            "output": prices.output,
+            "source": "https://api-docs.deepseek.com/quick_start/pricing/ "
+            "(off-peak, read 2026-12-10)",
+        },
+        "git_commit": _git_commit(),
+        **details,
+        "annotations_file": output.name,
+        "usage_file": usage_path.name,
+        "total_usd": round(sum(run["usd"] for run in runs), 6),
+        "runs": runs,
+    }
+    manifest_path.write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8")
+    return manifest_path, log
+
+
 def command_run(args: argparse.Namespace) -> None:
     if not args.confirm_cost:
         raise SystemExit(
@@ -546,6 +637,7 @@ def command_run(args: argparse.Namespace) -> None:
         prices=prices,
         first_call_reserve=reserve,
         usage_path=usage_path,
+        concurrency=args.workers,
     )
     annotator = LlmAnnotator(
         transport=deepseek_transport(
@@ -562,63 +654,28 @@ def command_run(args: argparse.Namespace) -> None:
         limit=args.limit,
         filings={item.snippet.id: item.filing for item in prompts},
         before_each=guard.before_each,
+        workers=args.workers,
+        on_start=guard.start,
     )
 
-    log = guard.log or []
-
-    totals: Counter[str] = Counter()
-    for entry in log:
-        for key, value in entry.items():
-            if isinstance(value, int) and not isinstance(value, bool):
-                totals[key] += value
-    manifest_path = output.with_suffix(".manifest.json")
-    previous = (
-        json.loads(manifest_path.read_text(encoding="utf-8"))
-        if manifest_path.exists()
-        else {}
-    )
-    runs = [
-        # Runs recorded before the cap was configurable used 1024.
-        *({"max_tokens": 1024, **run} for run in previous.get("runs", [])),
-        {
-            "started": started,
-            "finished": datetime.now(UTC).isoformat(timespec="seconds"),
-            "annotated": annotated,
-            "failed": failed,
-            "api_calls": len(log),
-            "usage_totals": dict(totals),
-            "usd": round(guard.spent, 6),
-            "budget_usd": args.budget_usd,
-            "max_tokens": args.max_tokens,
-            "served_models": sorted({str(e.get("model")) for e in log}),
-            "system_fingerprints": sorted(
-                {str(e.get("system_fingerprint")) for e in log}
-            ),
-        },
-    ]
-    manifest = {
-        "requested_model": model,
-        "prompt_version": PROMPT_VERSION,
-        "rubric_version": rubric_version(),
-        "temperature": 0.0,
-        "prices_usd_per_million": {
-            "input_cache_miss": prices.input,
-            "input_cache_hit": prices.cached_input,
-            "output": prices.output,
-            "source": "https://api-docs.deepseek.com/quick_start/pricing/ "
-            "(off-peak, read 2026-12-10)",
-        },
-        "dataset": str(args.dataset.relative_to(ROOT)),
-        "git_commit": _git_commit(),
-        "gold_rows": len(prompts),
-        "annotations_file": output.name,
-        "usage_file": usage_path.name,
-        "prompt_snapshot": f"prompts/{PROMPT_VERSION}.md",
-        "total_usd": round(sum(run["usd"] for run in runs), 6),
-        "runs": runs,
-    }
     write_prompt_snapshot(prompts, PROMPT_SNAPSHOTS)
-    manifest_path.write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8")
+    manifest_path, log = write_run_manifest(
+        output,
+        guard=guard,
+        model=model,
+        started=started,
+        annotated=annotated,
+        failed=failed,
+        budget_usd=args.budget_usd,
+        max_tokens=args.max_tokens,
+        workers=args.workers,
+        details={
+            "dataset": str(args.dataset.relative_to(ROOT)),
+            "gold_rows": len(prompts),
+            "prompt_snapshot": f"prompts/{PROMPT_VERSION}.md",
+        },
+    )
+    runs = json.loads(manifest_path.read_text(encoding="utf-8"))["runs"]
     print(
         f"annotated {annotated}, failed {failed}, calls {len(log)}, "
         f"cost ${guard.spent:.4f}; served {runs[-1]['served_models']}"
@@ -640,10 +697,22 @@ def _table(table: Mapping[str, Mapping[str, float | int]]) -> list[str]:
     return lines
 
 
+def scored_rows(args: argparse.Namespace) -> dict[str, GoldRow]:
+    """Gold rows to score: quarantined rows are left out unless asked for."""
+    from app.models.quarantine import load_quarantine
+
+    rows = {row.canonical_id: row for row in load_rows(args.dataset)}
+    if args.include_quarantined:
+        return rows
+    held = load_quarantine(args.quarantine)
+    print(f"{len(held & set(rows))} quarantined gold rows left out of scoring")
+    return {cid: row for cid, row in rows.items() if cid not in held}
+
+
 def command_score(args: argparse.Namespace) -> None:
     from app.models.hybrid import load_oof_scores
 
-    rows = {row.canonical_id: row for row in load_rows(args.dataset)}
+    rows = scored_rows(args)
     answers = load_answers(args.annotations)
     ids = [cid for cid in rows if cid in answers]
     missing = len(rows) - len(ids)
@@ -723,7 +792,7 @@ def command_score(args: argparse.Namespace) -> None:
 
 def command_compare(args: argparse.Namespace) -> None:
     """Two teachers side by side on the rows both answered."""
-    rows = {row.canonical_id: row for row in load_rows(args.dataset)}
+    rows = scored_rows(args)
     named = {
         path.stem.removeprefix("llm_gold_"): load_answers(path) for path in args.files
     }
@@ -795,8 +864,10 @@ def command_compare(args: argparse.Namespace) -> None:
     lines = [
         "# Phase 5 — teacher comparison (provisional)",
         "",
-        f"{len(ids)} gold rows answered by every model. **Provisional:** "
-        f"{len(flagged & set(ids))} of these rows await the rubric re-review.",
+        f"{len(ids)} gold rows answered by every model"
+        + ("." if args.include_quarantined else " (quarantined rows left out).")
+        + f" {len(flagged & set(ids))} scored rows are flagged by the rubric "
+        "queue; known gold inconsistencies remain (see roadmap Phase 5).",
         "",
         "## Event vs none",
         "",
@@ -926,6 +997,16 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--dataset", type=Path, default=DEFAULT_DATASET)
     parser.add_argument("--index", type=Path, default=DEFAULT_INDEX)
+    parser.add_argument(
+        "--quarantine",
+        type=Path,
+        default=ROOT / "data" / "consolidated" / "quarantine.jsonl",
+    )
+    parser.add_argument(
+        "--include-quarantined",
+        action="store_true",
+        help="score every gold row, quarantined ones included",
+    )
     commands = parser.add_subparsers(dest="command", required=True)
 
     estimate_parser = commands.add_parser("estimate", help="measure; no API call")
@@ -940,6 +1021,9 @@ def main() -> None:
         "--model", required=True, help="DeepSeek model name, e.g. deepseek-flash"
     )
     run_parser.add_argument("--limit", type=int, default=None)
+    run_parser.add_argument(
+        "--workers", type=int, default=1, help="concurrent API calls (default 1)"
+    )
     run_parser.add_argument(
         "--max-tokens",
         type=int,

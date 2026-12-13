@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -97,6 +98,8 @@ def annotate_batch(
     progress: bool = True,
     filings: Mapping[str, FilingInfo] | None = None,
     before_each: Callable[[str], str | None] | None = None,
+    workers: int = 1,
+    on_start: Callable[[str], None] | None = None,
 ) -> tuple[int, int]:
     """Annotate ``snippets``, appending to ``output`` and skipping done ones.
 
@@ -117,7 +120,15 @@ def annotate_batch(
     ``before_each`` is called with each passage id before its API call. A
     non-``None`` return is a reason to stop (a spent budget, a peak-price
     window): the run ends cleanly, and a re-run resumes where it stopped.
+
+    ``workers`` passages are annotated at once. ``before_each`` still runs on
+    the calling thread, just before a passage is submitted, so a stop takes
+    effect within ``workers`` calls. ``on_start`` runs on the worker thread
+    just before the API call (for attributing usage to a passage). Records are
+    written on the calling thread, so the output file has one writer.
     """
+    if workers < 1:
+        raise ValueError(f"workers must be at least 1, got {workers}.")
     done = load_done(output)
     pending = [snippet for snippet in snippets if snippet.id not in done]
     if limit is not None:
@@ -125,25 +136,32 @@ def annotate_batch(
 
     annotated = 0
     failed = 0
+    total = len(pending)
+    finished = 0
+
+    def work(snippet: GoldSnippet) -> Annotation:
+        if on_start is not None:
+            on_start(snippet.id)
+        prompt = build_prompt(snippet, filing=(filings or {}).get(snippet.id))
+        return annotator.annotate(prompt.text, passage_id=snippet.id)
 
     output.parent.mkdir(parents=True, exist_ok=True)
-    with output.open("a", encoding="utf-8") as handle:
-        for index, snippet in enumerate(pending, start=1):
-            if before_each is not None:
-                reason = before_each(snippet.id)
-                if reason is not None:
-                    if progress:
-                        print(f"  stopping before {snippet.id}: {reason}")
-                    break
-            prompt = build_prompt(snippet, filing=(filings or {}).get(snippet.id))
+    with (
+        output.open("a", encoding="utf-8") as handle,
+        ThreadPoolExecutor(max_workers=workers) as pool,
+    ):
+
+        def collect(future: Future[Annotation], snippet: GoldSnippet) -> None:
+            nonlocal annotated, failed, finished
+            finished += 1
             try:
-                annotation = annotator.annotate(prompt.text, passage_id=snippet.id)
+                annotation = future.result()
             except AnnotationError as exc:
                 failed += 1
                 if progress:
-                    print(f"  [{index}/{len(pending)}] {snippet.id} FAILED: {exc}")
-                continue
-
+                    print(f"  [{finished}/{total}] {snippet.id} FAILED: {exc}")
+                return
+            prompt = build_prompt(snippet, filing=(filings or {}).get(snippet.id))
             record = AnnotationRecord.build(
                 snippet=snippet,
                 annotation=annotation,
@@ -155,12 +173,27 @@ def annotate_batch(
             handle.write(json.dumps(asdict(record), ensure_ascii=False) + "\n")
             handle.flush()
             annotated += 1
-
             if progress:
-                print(
-                    f"  [{index}/{len(pending)}] {snippet.id} -> "
-                    f"{annotation.event_type}"
-                )
+                print(f"  [{finished}/{total}] {snippet.id} -> {annotation.event_type}")
+
+        running: dict[Future[Annotation], GoldSnippet] = {}
+
+        def drain(until: int) -> None:
+            while len(running) > until:
+                done, _ = wait(running, return_when=FIRST_COMPLETED)
+                for future in done:
+                    collect(future, running.pop(future))
+
+        for snippet in pending:
+            drain(workers - 1)
+            if before_each is not None:
+                reason = before_each(snippet.id)
+                if reason is not None:
+                    if progress:
+                        print(f"  stopping before {snippet.id}: {reason}")
+                    break
+            running[pool.submit(work, snippet)] = snippet
+        drain(0)
 
     return annotated, failed
 

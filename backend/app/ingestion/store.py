@@ -48,6 +48,7 @@ COLUMNS: tuple[str, ...] = (
     "url",
     "local_path",
     "ingested_at",
+    "items",
 )
 
 #: Columns :func:`upsert_filings` needs from a :func:`list_filings` frame.
@@ -72,7 +73,8 @@ CREATE TABLE IF NOT EXISTS filings (
     primary_document    TEXT NOT NULL,
     url                 TEXT NOT NULL,
     local_path          TEXT,
-    ingested_at         TEXT NOT NULL
+    ingested_at         TEXT NOT NULL,
+    items               TEXT
 );
 
 CREATE INDEX IF NOT EXISTS ix_filings_cik_filing_date
@@ -93,9 +95,9 @@ CREATE INDEX IF NOT EXISTS ix_companies_cik ON companies (cik);
 _UPSERT = """
 INSERT INTO filings (
     accession_number, cik, form, filing_date, report_date,
-    acceptance_datetime, primary_document, url, local_path, ingested_at
+    acceptance_datetime, primary_document, url, local_path, ingested_at, items
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (accession_number) DO UPDATE SET
     cik                 = excluded.cik,
     form                = excluded.form,
@@ -104,7 +106,8 @@ ON CONFLICT (accession_number) DO UPDATE SET
     acceptance_datetime = excluded.acceptance_datetime,
     primary_document    = excluded.primary_document,
     url                 = excluded.url,
-    ingested_at         = excluded.ingested_at
+    ingested_at         = excluded.ingested_at,
+    items               = COALESCE(excluded.items, filings.items)
 """
 
 _COMPANY_UPSERT = """
@@ -186,6 +189,10 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     connection.row_factory = sqlite3.Row
     with connection:
         connection.executescript(_SCHEMA)
+        # Indexes built before 8-K item codes were recorded lack the column.
+        existing = {row[1] for row in connection.execute("PRAGMA table_info(filings)")}
+        if "items" not in existing:
+            connection.execute("ALTER TABLE filings ADD COLUMN items TEXT")
     return connection
 
 
@@ -329,6 +336,7 @@ def _rows(cik: str | int, filings: pd.DataFrame) -> list[tuple[Any, ...]]:
             str(url),
             None,  # local_path: filled in later by mark_saved().
             ingested_at,
+            _optional_text(items),
         )
         for (
             accession,
@@ -338,6 +346,7 @@ def _rows(cik: str | int, filings: pd.DataFrame) -> list[tuple[Any, ...]]:
             acceptance_datetime,
             primary_document,
             url,
+            items,
         ) in zip(
             filings["accession_number"],
             filings["form"],
@@ -346,6 +355,7 @@ def _rows(cik: str | int, filings: pd.DataFrame) -> list[tuple[Any, ...]]:
             filings["acceptance_datetime"],
             filings["primary_document"],
             filings["url"],
+            filings["items"] if "items" in filings else [None] * len(filings),
             strict=True,
         )
     ]

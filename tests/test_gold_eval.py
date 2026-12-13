@@ -316,3 +316,33 @@ def test_guard_writes_usage_to_disk_as_each_call_happens(tmp_path):
 
     lines = path.read_text(encoding="utf-8").splitlines()
     assert len(lines) == 1 and '"passage_id": "p1"' in lines[0]
+
+
+def test_guard_attributes_usage_per_worker_thread_and_reserves_for_concurrency():
+    import threading
+
+    g = RunGuard(
+        budget=0.0035,
+        prices=PRICES,
+        first_call_reserve=0.001,
+        now=lambda: datetime(2026, 12, 9, 17, 0, tzinfo=UTC),
+        concurrency=4,
+    )
+    # 4 calls in flight at up to $0.001 each would exceed $0.0035.
+    assert g.before_each("p0") is not None
+
+    g.concurrency = 2
+
+    def worker(passage: str) -> None:
+        g.start(passage)
+        g.record({"prompt_tokens": 1000, "completion_tokens": 0})
+
+    threads = [threading.Thread(target=worker, args=(f"p{i}",)) for i in range(3)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert g.log is not None
+    assert sorted(e["passage_id"] for e in g.log) == ["p0", "p1", "p2"]
+    assert g.spent == pytest.approx(3 * 1000 * 0.15 / 1e6)

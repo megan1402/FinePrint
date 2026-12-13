@@ -718,3 +718,67 @@ def test_annotator_retries_a_dropped_connection():
     annotator = LlmAnnotator(transport=transport, sleep=lambda _: None)
 
     assert annotator.annotate("p", passage_id="p1").event_type == "acquisition"
+
+
+def test_batch_with_workers_annotates_everything_once(tmp_path):
+    import threading
+
+    output = tmp_path / "annotations.jsonl"
+    threads: set[int] = set()
+    started: list[str] = []
+    gate = threading.Barrier(2, timeout=5)
+
+    def transport(prompt: str) -> str:
+        threads.add(threading.get_ident())
+        gate.wait()  # proves two calls are in flight together
+        return json.dumps(valid_payload())
+
+    snippets = [snippet(id=f"p{i}") for i in range(4)]
+    annotated, failed = annotate_batch(
+        snippets,
+        annotator=LlmAnnotator(transport=transport),
+        model="m",
+        output=output,
+        progress=False,
+        workers=2,
+        on_start=started.append,
+    )
+
+    assert (annotated, failed) == (4, 0)
+    assert len(threads) == 2
+    assert sorted(started) == ["p0", "p1", "p2", "p3"]
+    assert sorted(r.passage_id for r in load_annotations(output)) == sorted(started)
+
+
+def test_batch_with_workers_stops_submitting_when_told(tmp_path):
+    output = tmp_path / "annotations.jsonl"
+    asked: list[str] = []
+
+    def before_each(passage_id: str) -> str | None:
+        asked.append(passage_id)
+        return "stop" if len(asked) > 2 else None
+
+    snippets = [snippet(id=f"p{i}") for i in range(5)]
+    annotated, _ = annotate_batch(
+        snippets,
+        annotator=LlmAnnotator(transport=lambda p: json.dumps(valid_payload())),
+        model="m",
+        output=output,
+        progress=False,
+        workers=2,
+        before_each=before_each,
+    )
+
+    assert annotated == 2
+    assert asked == ["p0", "p1", "p2"]
+
+
+def test_batch_rejects_zero_workers(tmp_path):
+    with pytest.raises(ValueError, match="workers"):
+        annotate_batch(
+            [snippet()],
+            annotator=LlmAnnotator(transport=lambda p: "{}"),
+            model="m",
+            output=tmp_path / "a.jsonl",
+            workers=0,
+        )

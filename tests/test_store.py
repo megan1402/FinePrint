@@ -273,3 +273,36 @@ def test_filing_documents_resolves_relative_paths_against_the_project_root():
     # The index stores paths relative to the project root; the root has no
     # .htm/.html/.txt siblings, so only the primary document comes back.
     assert store.filing_documents("conftest.py") == [store.PROJECT_ROOT / "conftest.py"]
+
+
+def test_items_are_stored_and_an_old_index_gains_the_column(tmp_path):
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(path)
+    old.execute(
+        "CREATE TABLE filings (accession_number TEXT PRIMARY KEY, cik TEXT NOT NULL,"
+        " form TEXT NOT NULL, filing_date TEXT NOT NULL, report_date TEXT,"
+        " acceptance_datetime TEXT NOT NULL, primary_document TEXT NOT NULL,"
+        " url TEXT NOT NULL, local_path TEXT, ingested_at TEXT NOT NULL)"
+    )
+    old.commit()
+    old.close()
+
+    conn = store.connect(path)
+    frame = pd.DataFrame(
+        [
+            {
+                "accession_number": "a1",
+                "form": "8-K",
+                "filing_date": "2026-01-02",
+                "report_date": None,
+                "acceptance_datetime": "2026-01-02T20:00:00.000Z",
+                "primary_document": "a1.htm",
+                "url": "https://example.test/a1.htm",
+                "items": "2.01,9.01",
+            }
+        ]
+    )
+    store.upsert_filings(conn, "1", frame)
+
+    assert store.get_filings(conn)["items"].tolist() == ["2.01,9.01"]
+    conn.close()

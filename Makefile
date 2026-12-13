@@ -7,7 +7,7 @@ BIN    := $(VENV)/bin
 PY     := $(BIN)/python
 
 .DEFAULT_GOAL := help
-.PHONY: help setup test lint format typecheck check run run-sec index review unlabel score sample-events sample-holdout review-holdout split-holdout review-development review-test review-precision precision relabel sample-passages review-passages recall filter-passages review-events recall-events compare score-model threshold annotate-dry annotate annotate-holdout study study-all collect consolidate split-dataset review-dataset review-status compare-binary hybrid rubric-review-queue review-rubric teacher-review-queue review-teacher teacher-rescore gold-estimate gold-run gold-score clean
+.PHONY: help setup test lint format typecheck check run run-sec index review unlabel score sample-events sample-holdout review-holdout split-holdout review-development review-test review-precision precision relabel sample-passages review-passages recall filter-passages review-events recall-events compare score-model threshold annotate-dry annotate annotate-holdout study study-all collect consolidate split-dataset review-dataset review-status compare-binary hybrid rubric-review-queue review-rubric teacher-review-queue review-teacher teacher-rescore quarantine collect-expansion silver-pool silver-label silver-audit silver-summary gold-estimate gold-run gold-score clean
 
 help: ## List available targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -171,6 +171,30 @@ teacher-rescore: ## After review: apply verdicts, re-score both teachers on corr
 		../tests/fixtures/llm_gold_deepseek-flash_2026-12-10.1.jsonl \
 		../tests/fixtures/llm_gold_deepseek-v4-pro_2026-12-10.1.jsonl \
 		--review-queue ../data/consolidated/teacher_review_queue.jsonl
+
+quarantine: ## Hold the 28 flagged gold rows out of scoring (labels unchanged)
+	cd backend && ../$(PY) -m app.models.quarantine
+
+EXPANSION = $$(../$(PY) -c "from app.evaluation.expansion import EXPANSION_ISSUERS as E; print(' '.join(E))")
+CORE = $$(../$(PY) -c "from app.evaluation.expansion import CORE_ISSUERS as C; print(' '.join(C))")
+
+collect-expansion: ## Download expansion filings from EDGAR (needs SEC_USER_AGENT in .env; resumable)
+	@set -a; . ./.env; set +a; test -n "$$SEC_USER_AGENT" || { echo 'set SEC_USER_AGENT="Name email" in .env first'; exit 1; }; \
+	cd backend && \
+	../$(PY) -m app.ingestion.collect $(CORE) $(EXPANSION) --forms 8-K --since 2019-01-01 --rps 8 && \
+	../$(PY) -m app.ingestion.collect $(EXPANSION) --forms 10-K 10-Q --since 2021-01-01 --rps 8
+
+silver-pool: ## Sample the silver candidate pool from the local corpus (no API)
+	cd backend && ../$(PY) -m app.evaluation.silver_pool $(ARGS)
+
+silver-label: ## Phase 6: teacher-label the pool: make silver-label MODEL=deepseek-flash ARGS="--budget-usd .. --input-price .." (calls the API)
+	cd backend && set -a && . ../.env && set +a && ../$(PY) -m app.annotation.silver_label run --model $(MODEL) --confirm-cost $(ARGS)
+
+silver-audit: ## Phase 6: choose passages for the second-opinion teacher (no API call)
+	cd backend && ../$(PY) -m app.annotation.silver_label select-audit $(ARGS)
+
+silver-summary: ## Phase 6: silver label counts and teacher agreement (no API call)
+	cd backend && ../$(PY) -m app.annotation.silver_label summary $(ARGS)
 
 gold-estimate: ## Phase 5: measure gold prompts and estimate cost (no API call)
 	cd backend && ../$(PY) -m app.annotation.gold_eval estimate $(ARGS)

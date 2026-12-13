@@ -207,9 +207,13 @@ def test_throttle_returns_a_callable(monkeypatch: pytest.MonkeyPatch):
     slept: list[float] = []
     monkeypatch.setattr(collector.time, "sleep", slept.append)
 
+    monkeypatch.setattr(collector.time, "monotonic", lambda: 100.0)
+
     pause = collector.throttle(4.0)
     pause()
+    pause()
 
+    # Slots are booked 0.25 s apart: the first is now, the second waits.
     assert slept == [pytest.approx(0.25)]
 
 
@@ -261,3 +265,64 @@ def test_collect_survives_a_missing_ticker(
     )
 
     assert summaries == []
+
+
+def test_since_skips_older_filings(conn: sqlite3.Connection, tmp_path: Path):
+    listing = make_listing(["old", "new"])
+    listing.loc[0, "filing_date"] = "2018-05-01"
+
+    summary = collector.collect_company(
+        "NVDA",
+        conn=conn,
+        root=tmp_path / "raw",
+        fetch_listing=lambda cik, forms: listing,
+        fetch_document=fake_fetcher([]),
+        resolve_cik=lambda ticker: "0001045810",
+        fetch_exhibits=lambda cik, accession: make_exhibits(),
+        since="2019-01-01",
+    )
+
+    assert summary.listed == 1
+    assert summary.downloaded == 1
+
+
+def test_concurrent_workers_download_every_filing(
+    conn: sqlite3.Connection, tmp_path: Path
+):
+    calls: list[str] = []
+    summary = collector.collect_company(
+        "NVDA",
+        conn=conn,
+        root=tmp_path / "raw",
+        fetch_listing=lambda cik, forms: make_listing([f"acc-{i}" for i in range(6)]),
+        fetch_document=fake_fetcher(calls),
+        resolve_cik=lambda ticker: "0001045810",
+        fetch_exhibits=lambda cik, accession: make_exhibits(),
+        workers=3,
+    )
+
+    assert summary.downloaded == 6
+    assert len(calls) == 6
+
+
+def test_exhibits_are_fetched_only_for_the_named_forms(
+    conn: sqlite3.Connection, tmp_path: Path
+):
+    looked_up: list[str] = []
+
+    def exhibits(cik: str | int, accession: str) -> pd.DataFrame:
+        looked_up.append(accession)
+        return make_exhibits()
+
+    collector.collect_company(
+        "NVDA",
+        conn=conn,
+        root=tmp_path / "raw",
+        fetch_listing=lambda cik, forms: make_listing(["acc-1"]),  # a 10-Q
+        fetch_document=fake_fetcher([]),
+        resolve_cik=lambda ticker: "0001045810",
+        fetch_exhibits=exhibits,
+        exhibit_forms=("8-K",),
+    )
+
+    assert looked_up == []

@@ -590,7 +590,79 @@ Review with `make review-teacher`, the existing CLI. Verdicts go to
 `rubric_reviewed.jsonl`. Then `make teacher-rescore` applies them and re-scores
 both models from their cached answers.
 
-**Remaining:** the human review, the re-score, and confirming the teacher.
+**Decision (2026-12-11):** `deepseek-flash` is the provisional teacher. The
+user chose not to re-review gold further; the 77-row queue is shelved.
+- **Quarantine:** `make quarantine` lists the 28 flagged rows in
+  `data/consolidated/quarantine.jsonl`. Their human labels are unchanged;
+  scoring leaves them out by default (`--include-quarantined` to keep them).
+  - On the remaining 269 rows, event-vs-none F1 is 0.684 for Flash and 0.701
+    for v4-pro (27 true positives each; 16 vs 14 false positives).
+- **Known gold inconsistencies,** left in place: about 10 in-period
+  acquisitions labelled `none`; restated events labelled as events; the ZT
+  Systems acquisition labelled both ways; and passing acquisition mentions.
+  - They depress measured precision and recall for teachers and students
+    alike. Gold is therefore a development set only.
+
+### Silver expansion, steps 1–2 (in progress, no API calls)
+- **Collector:** now records 8-K item codes (new `items` column, migrated in
+  place) and takes `--since`. `make collect-expansion` downloads:
+  - 8-Ks since 2019 for all 105 issuers;
+  - 10-K and 10-Q filings since 2021 for 64 new issuers across 11 sectors
+    (`app/evaluation/expansion.py`; none reserved, enforced by test).
+  - It needs `SEC_USER_AGENT` in `.env`: EDGAR returns 403 without a contact.
+- **Pool:** `make silver-pool` (`app/evaluation/silver_pool.py`) samples:
+  - 40% random passages, at most 3 per document;
+  - 60% targeted passages, by 8-K item (2.01, 5.02, 2.05, 1.01, 2.02,
+    7.01/8.01) and by legal, restructuring and guidance keywords.
+  - Issuers are drawn round-robin. Reserved issuers, the 215 filings that
+    supplied gold rows, and gold text are all excluded.
+  - Strata decide only what is sampled; the teacher labels blind.
+- **Collection result (2026-12-11, 63 min at 8 req/s):**
+  - 10,660 filings downloaded; 3 transient 502/504 failures (NKE, GILD, CVS);
+    data/ is 8.8 GiB.
+  - EA and WBD are no longer in EDGAR's ticker map (taken private / sold in
+    2026), so 62 new issuers were collected. Communication remains thin.
+  - Banks such as MS list few 8-Ks: EDGAR's submissions "recent" list holds
+    only about the last 1,000 filings.
+- **Pool v1** (`data/silver/pool_v1.jsonl`, 26 min, 15,720 documents read):
+  - 1,000 passages from 103 issuers; largest issuer share 2.5%; no reserved
+    issuers; no gold filings.
+  - Strata: random 400, kw_legal 96, 2.01 acquisitions 84, 5.02 officers 72,
+    guidance 72, restructuring 72, 2.02 results 60, 2.05 exit costs 48,
+    1.01 agreements 48, 7.01/8.01 news 48.
+  - Scarce strata (available): 2.01 = 127, 2.05 = 155. They cap a larger pool.
+  - Forms: 875 8-K, 77 10-Q, 48 10-K. Years 2019–2026 (62 to 209 per year).
+  - Median passage 203 chars (gold 173).
+  - Keyword strata are noisy (e.g. "economic outlook" in a credit-loss line);
+    the teacher labels them blind, so this costs only money.
+- **Measured flash cost** (`app.annotation.silver_estimate`, from the gold
+  run: 1.23 calls per row, ~3.4k cached + 0.56k uncached input, 0.4k output
+  tokens per call): 1,000 passages $0.44 off-peak ($0.87 peak); 5,000
+  passages $2.18 ($4.37).
+
+### Silver labelling, step 3 (done 2026-12-13, $1.29)
+- **Tooling:** `app/annotation/silver_label.py` (`make silver-label`,
+  `silver-audit`, `silver-summary`). `annotate_batch` takes `--workers`
+  (concurrent calls; one writer); `RunGuard` is thread-safe and reserves budget
+  for every call in flight. Labels go to `data/silver/labels/`, never gold.
+- **Flash on pool_v1:** 1,000/1,000 labelled, 0 failures, 1,008 calls, $0.369,
+  10 minutes at 4 workers (fingerprint bc19ba97…, same as the gold run).
+  - Labels: none 844, skip 31, management_change 36, restructuring 23,
+    guidance_raise 21, divestiture 17, acquisition 17, legal_or_regulatory 8,
+    earnings_beat 2, guidance_cut 1 (125 events, 12.5%).
+- **v4-pro audit** (`audit_ids_v1.json`: every passage in a class with < 30
+  Flash labels = 89, plus a seeded random 100): all 189 done, $0.925, 218
+  calls (fingerprint d400d062…).
+  - First run (4,096-token cap) stopped at the budget after 135: v4-pro wrote
+    ~2,000 output tokens a call here (1,135 on gold) and 28 calls hit the cap.
+    The rest ran at 8,192 tokens: 54/54, 0 failures, $0.203.
+  - Agreement 91.0% (172/189). Of Flash's 95 events, v4-pro gives the same
+    class to 84. By Flash class: none 88/91, restructuring 20/23,
+    guidance_raise 17/21, acquisition 16/17, divestiture 17/17, legal 5/8,
+    management_change 6/6, earnings_beat 2/2, guidance_cut 1/1, skip 0/3.
+  - Main disagreements: Flash event -> v4-pro none (guidance_raise 3, legal 3,
+    restructuring 2). The 17 disagreements are left out of training.
+  - Total step 3 spend: $1.29 (approved $1.10 + $0.35).
 
 
 **Tasks**

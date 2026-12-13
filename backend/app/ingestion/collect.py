@@ -22,8 +22,10 @@ from __future__ import annotations
 import argparse
 import logging
 import sqlite3
+import threading
 import time
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -81,9 +83,19 @@ def throttle(requests_per_second: float) -> Callable[[], None]:
         raise ValueError("requests_per_second must be positive.")
 
     minimum_interval = 1.0 / requests_per_second
+    lock = threading.Lock()
+    next_slot = [0.0]
 
     def pause() -> None:
-        time.sleep(minimum_interval)
+        # A shared schedule, so concurrent workers together stay under the
+        # rate: each caller books the next free slot and sleeps until it.
+        with lock:
+            now = time.monotonic()
+            slot = max(now, next_slot[0])
+            next_slot[0] = slot + minimum_interval
+        delay = slot - time.monotonic()
+        if delay > 0:
+            time.sleep(delay)
 
     return pause
 
@@ -101,6 +113,9 @@ def collect_company(
     resolve_cik: Callable[[str], str] | None = None,
     fetch_exhibits: Callable[[str | int, str], pd.DataFrame] | None = None,
     exhibit_types: Sequence[str] = DEFAULT_EXHIBIT_TYPES,
+    since: str | None = None,
+    exhibit_forms: Sequence[str] | None = None,
+    workers: int = 1,
 ) -> CollectionSummary:
     """Download every listed filing for ``ticker`` that is not already on disk.
 
@@ -122,6 +137,13 @@ def collect_company(
         Directory the documents are written under.
     fetch_listing, fetch_document, resolve_cik, fetch_exhibits:
         Injected for tests; they default to the real EDGAR functions.
+    since:
+        ISO date; filings dated earlier are neither indexed nor downloaded.
+    exhibit_forms:
+        Forms whose exhibits are fetched (e.g. only ``8-K``); ``None`` = all.
+    workers:
+        Filings fetched concurrently. The shared ``pause`` still bounds the
+        overall request rate; index writes stay on the calling thread.
     exhibit_types:
         Exhibit types fetched alongside each filing. ``EX-99.1`` is the press
         release attached to an 8-K, which is where earnings guidance lives —
@@ -152,49 +174,63 @@ def collect_company(
 
     sleep()
     listed = listing_fn(cik, forms)
+    if since is not None:
+        listed = listed[listed["filing_date"].astype(str) >= since]
     store.upsert_filings(conn, cik, listed)
 
     downloaded = 0
     skipped = 0
     failed = 0
 
+    wanted_exhibit_forms = (
+        None
+        if exhibit_forms is None
+        else {form.strip().upper() for form in exhibit_forms}
+    )
+    pending: list[tuple[str, str, str, str]] = []
     for row in listed.itertuples(index=False):
-        if limit is not None and downloaded >= limit:
-            break
-
         accession = str(row.accession_number)
         document = str(row.primary_document)
         path = document_path(cik, accession, document, root)
-
         if path.exists():
             store.mark_saved(conn, accession, path)
             skipped += 1
             continue
+        if limit is not None and len(pending) >= limit:
+            continue
+        pending.append((accession, document, str(row.url), str(row.form)))
 
+    def fetch(item: tuple[str, str, str, str]) -> tuple[str, Path | None, int]:
+        accession, document, url, form = item
         try:
             sleep()
-            text = document_fn(str(row.url))
+            text = document_fn(url)
         except SecDataError as exc:
             logger.warning("%s %s: %s", ticker, accession, exc)
-            failed += 1
-            continue
-
+            return accession, None, 1
         saved = save_document(text, cik, accession, document, root)
-        store.mark_saved(conn, accession, saved)
-        downloaded += 1
-
         # Exhibits are best-effort: a missing press release must not fail the
         # filing that carries it.
-        failed += _collect_exhibits(
-            cik=cik,
-            accession=accession,
-            exhibits_fn=exhibits_fn,
-            document_fn=document_fn,
-            sleep=sleep,
-            root=root,
-            exhibit_types=exhibit_types,
-            ticker=ticker,
-        )
+        exhibit_failures = 0
+        if wanted_exhibit_forms is None or form.upper() in wanted_exhibit_forms:
+            exhibit_failures = _collect_exhibits(
+                cik=cik,
+                accession=accession,
+                exhibits_fn=exhibits_fn,
+                document_fn=document_fn,
+                sleep=sleep,
+                root=root,
+                exhibit_types=exhibit_types,
+                ticker=ticker,
+            )
+        return accession, saved, exhibit_failures
+
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as executor:
+        for accession, saved, failures in executor.map(fetch, pending):
+            if saved is not None:
+                store.mark_saved(conn, accession, saved)
+                downloaded += 1
+            failed += failures
 
     return CollectionSummary(
         ticker=ticker.strip().upper(),
@@ -257,6 +293,9 @@ def collect(
     requests_per_second: float = DEFAULT_REQUESTS_PER_SECOND,
     root: Path = DEFAULT_RAW_DIR,
     exhibit_types: Sequence[str] = DEFAULT_EXHIBIT_TYPES,
+    since: str | None = None,
+    exhibit_forms: Sequence[str] | None = None,
+    workers: int = 1,
 ) -> list[CollectionSummary]:
     """Collect several companies into one index, returning their summaries."""
     conn = store.connect(index_path)
@@ -275,6 +314,9 @@ def collect(
                     pause=sleep,
                     root=root,
                     exhibit_types=exhibit_types,
+                    since=since,
+                    exhibit_forms=exhibit_forms,
+                    workers=workers,
                 )
             except SecDataError as exc:
                 logger.error("%s: %s", ticker, exc)
@@ -320,6 +362,18 @@ def main() -> None:
         default=list(DEFAULT_EXHIBIT_TYPES),
         help="exhibit types to fetch (default: EX-99.1); pass none to disable",
     )
+    parser.add_argument(
+        "--since", default=None, help="skip filings dated before this ISO date"
+    )
+    parser.add_argument(
+        "--exhibit-forms",
+        nargs="*",
+        default=["8-K"],
+        help="forms whose exhibits are fetched (default: 8-K)",
+    )
+    parser.add_argument(
+        "--workers", type=int, default=4, help="filings fetched concurrently"
+    )
     args = parser.parse_args()
 
     logging.basicConfig(
@@ -332,6 +386,9 @@ def main() -> None:
         limit=args.limit,
         requests_per_second=args.rps,
         exhibit_types=tuple(args.exhibits),
+        since=args.since,
+        exhibit_forms=tuple(args.exhibit_forms),
+        workers=args.workers,
     )
 
     print()

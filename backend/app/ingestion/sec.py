@@ -59,6 +59,8 @@ _EDGAR_TO_SNAKE: dict[str, str] = {
     "acceptanceDateTime": "acceptance_datetime",
     "accessionNumber": "accession_number",
     "primaryDocument": "primary_document",
+    # 8-K item codes, e.g. "2.01,9.01". Optional: other forms leave it empty.
+    "items": "items",
 }
 
 #: Keys that must be present for a filing list to be usable.
