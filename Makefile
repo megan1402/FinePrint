@@ -7,7 +7,7 @@ BIN    := $(VENV)/bin
 PY     := $(BIN)/python
 
 .DEFAULT_GOAL := help
-.PHONY: help setup test lint format typecheck check run run-sec index review unlabel score sample-events sample-holdout review-holdout split-holdout review-development review-test review-precision precision relabel sample-passages review-passages recall filter-passages review-events recall-events compare score-model threshold annotate-dry annotate annotate-holdout study study-all collect consolidate split-dataset review-dataset review-status compare-binary compare-silver phase7 phase7-report phase7-sequence phase7-stability candidate candidate-benchmark phase9-predict phase9-estimate phase9-teacher phase9-queue phase9-review phase9-score events events-status reactions site site-preview update student-errors silver-quality hybrid rubric-review-queue review-rubric teacher-review-queue review-teacher teacher-rescore quarantine collect-expansion collect-reserved silver-pool test-pool silver-label silver-audit silver-summary gold-estimate gold-run gold-score clean
+.PHONY: help setup test lint format typecheck check run run-sec index review unlabel score sample-events sample-holdout review-holdout split-holdout review-development review-test review-precision precision relabel sample-passages review-passages recall filter-passages review-events recall-events compare score-model threshold annotate-dry annotate annotate-holdout study study-all collect consolidate split-dataset review-dataset review-status compare-binary compare-silver phase7 phase7-report phase7-sequence phase7-stability candidate candidate-benchmark phase9-predict phase9-estimate phase9-teacher phase9-queue phase9-review phase9-score events events-status reactions site site-preview update deploy student-errors silver-quality hybrid rubric-review-queue review-rubric teacher-review-queue review-teacher teacher-rescore quarantine collect-expansion collect-reserved silver-pool test-pool silver-label silver-audit silver-summary gold-estimate gold-run gold-score clean
 
 help: ## List available targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -289,6 +289,10 @@ site: ## Build the static site into data/site [REACTIONS=1 to show market moves]
 
 site-preview: ## Serve data/site at http://localhost:8000
 	cd data/site && ../../$(PY) -m http.server 8000
+
+deploy: ## Upload data/site to Cloudflare Pages (needs `npx wrangler login` once) [PROJECT=signalforge]
+	@test -f data/site/index.html || { echo "run make site first"; exit 1; }
+	npx --yes wrangler pages deploy data/site --project-name $(or $(PROJECT),signalforge) --branch main
 
 update: ## Incremental refresh: new filings for the MVP companies -> events -> reactions -> site
 	cd backend && $(ENV_LOAD) ../$(PY) -m app.ingestion.collect $(or $(TICKERS),$(MVP_TICKERS)) --since $(or $(SINCE),$(MVP_SINCE))
