@@ -22,7 +22,7 @@ import sqlite3
 import subprocess
 import time
 from collections.abc import Sequence
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -335,6 +335,45 @@ def print_status(conn: sqlite3.Connection) -> None:
         print(f"  {row['event_type']:22} {row['n']}")
 
 
+def command_reactions(args: argparse.Namespace) -> None:
+    """Price moves after every stored event (adjusted closes, minus SPY)."""
+    from app.quant import reactions
+
+    conn = events_store.connect(args.db)
+    tickers = [
+        r[0] for r in conn.execute("SELECT DISTINCT ticker FROM events ORDER BY ticker")
+    ]
+    if not tickers:
+        print("no events yet")
+        return
+    first = conn.execute("SELECT MIN(disclosed_at) FROM events").fetchone()[0]
+    start = (date.fromisoformat(first[:10]) - timedelta(days=14)).isoformat()
+    benchmark, fetched = reactions.fetch(reactions.BENCHMARK, start)
+    total = 0
+    for ticker in tickers:
+        try:
+            stock, _ = reactions.fetch(ticker, start)
+        except Exception as exc:  # one missing ticker must not stop the rest
+            print(f"{ticker}: no prices ({exc})")
+            continue
+        last = stock.index.max().date().isoformat()
+        rows = [
+            row
+            for event in conn.execute(
+                "SELECT event_id, disclosed_at FROM events WHERE ticker = ?", (ticker,)
+            )
+            for row in reactions.reaction_rows(
+                event["event_id"], event["disclosed_at"], stock, benchmark, last
+            )
+        ]
+        events_store.save_reactions(conn, rows)
+        total += len(rows)
+        print(
+            f"{ticker}: {len(rows) // len(reactions.HORIZONS)} event(s), prices to {last}"
+        )
+    print(f"{total} reaction row(s); prices fetched {fetched}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--db", type=Path, default=events_store.DEFAULT_EVENTS_DB)
@@ -347,11 +386,14 @@ def main() -> None:
     process.add_argument("--reprocess", action="store_true")
     process.add_argument("--device", default="cpu")
     process.add_argument("--detector", type=Path, default=DEFAULT_DETECTOR)
+    commands.add_parser("reactions", help="price moves after each event")
     commands.add_parser("status", help="counts so far")
     commands.add_parser("version", help="the frozen detector's version string")
     args = parser.parse_args()
     if args.command == "process":
         command_process(args)
+    elif args.command == "reactions":
+        command_reactions(args)
     elif args.command == "status":
         print_status(events_store.connect(args.db))
     else:
