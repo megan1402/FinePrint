@@ -67,6 +67,17 @@ def pool_inputs(
     leaked = reserved_in(row["ticker"] for row in pool)
     if leaked:
         raise ValueError(f"Pool includes reserved test issuers: {leaked}.")
+    return prompt_inputs(pool)
+
+
+def prompt_inputs(
+    rows: Sequence[Mapping[str, Any]],
+) -> list[tuple[GoldSnippet, FilingInfo]]:
+    """Rows as prompt inputs, with no check on whose filings they are.
+
+    Callers own the leakage check: :func:`pool_inputs` refuses reserved
+    issuers; the Phase 9 test run requires them.
+    """
     return [
         (
             GoldSnippet(
@@ -86,7 +97,7 @@ def pool_inputs(
                 report_date=row["report_date"],
             ),
         )
-        for row in pool
+        for row in rows
     ]
 
 
@@ -159,14 +170,40 @@ def agreement_summary(
 def command_run(args: argparse.Namespace) -> None:
     if not args.confirm_cost:
         raise SystemExit("Refusing to call the API without --confirm-cost.")
-    from app.annotation.batch import annotate_batch
-    from app.annotation.gold_eval import Prices, RunGuard, write_run_manifest
-    from app.annotation.llm import LlmAnnotator, deepseek_transport
-
     inputs = pool_inputs(read_jsonl(args.pool))
     if args.ids is not None:
         wanted = set(json.loads(args.ids.read_text(encoding="utf-8"))["ids"])
         inputs = [item for item in inputs if item[0].id in wanted]
+    run_teacher(
+        inputs,
+        args,
+        output=labels_path(args.model),
+        sampling_method=f"silver:{args.pool.stem}",
+        details={
+            "pool": _relative(args.pool),
+            "ids_file": _relative(args.ids) if args.ids else None,
+            "requested_passages": len(inputs),
+        },
+    )
+
+
+def run_teacher(
+    inputs: Sequence[tuple[GoldSnippet, FilingInfo]],
+    args: argparse.Namespace,
+    *,
+    output: Path,
+    sampling_method: str,
+    details: Mapping[str, Any],
+) -> None:
+    """Annotate ``inputs`` with ``args.model`` under the budget guard.
+
+    ``args`` carries model, prices, budget_usd, max_tokens, workers and limit.
+    Resumable: passages already in ``output`` are skipped.
+    """
+    from app.annotation.batch import annotate_batch
+    from app.annotation.gold_eval import Prices, RunGuard, write_run_manifest
+    from app.annotation.llm import LlmAnnotator, deepseek_transport
+
     prices = Prices(
         input=args.input_price,
         cached_input=args.cached_input_price,
@@ -174,7 +211,6 @@ def command_run(args: argparse.Namespace) -> None:
     )
     longest = max(len(build_prompt(s, filing=f).text) for s, f in inputs)
     reserve = (longest / 3 * prices.input + args.max_tokens * prices.output) / 1e6
-    output = labels_path(args.model)
     output.parent.mkdir(parents=True, exist_ok=True)
     guard = RunGuard(
         budget=args.budget_usd,
@@ -194,7 +230,7 @@ def command_run(args: argparse.Namespace) -> None:
         annotator=annotator,
         model=args.model,
         output=output,
-        sampling_method=f"silver:{args.pool.stem}",
+        sampling_method=sampling_method,
         limit=args.limit,
         filings={snippet.id: filing for snippet, filing in inputs},
         before_each=guard.before_each,
@@ -211,11 +247,7 @@ def command_run(args: argparse.Namespace) -> None:
         budget_usd=args.budget_usd,
         max_tokens=args.max_tokens,
         workers=args.workers,
-        details={
-            "pool": _relative(args.pool),
-            "ids_file": _relative(args.ids) if args.ids else None,
-            "requested_passages": len(inputs),
-        },
+        details=details,
     )
     print(
         f"annotated {annotated}, failed {failed}, calls {len(log)}, "

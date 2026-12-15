@@ -518,7 +518,7 @@ measured.
 5. **Report both winners.** Each comparison names the best overall classifier
    and the best HF transformer separately (Phase 2: TF-IDF and DistilBERT).
 
-### Phase 5 — Prepare the teacher 🟡 IN PROGRESS (teacher runs done; gold re-review pending)
+### Phase 5 — Prepare the teacher ✅ COMPLETE (flash provisional teacher; gold re-review shelved, 28 rows quarantined)
 
 **Done (2026-12-10), no API calls made:**
 - **Test issuers reserved first:** GS, BAC, HON, RTX, COP, SLB, PFE, MRK, TMUS,
@@ -678,47 +678,324 @@ user chose not to re-review gold further; the 77-row queue is shelved.
 **Acceptance:** teacher precision and recall on all gold rows, per class, with
 Wilson intervals. Test issuers reserved and enforced by test.
 
-### Phase 6 — Silver dataset, first milestone
+### Phase 6 — Silver dataset and first students ✅ COMPLETE (2026-12-14)
 
-**Tasks**
-1. Widen the corpus outside the reserved issuers. Download the 775 indexed 8-Ks
-   not yet on disk (exhibits included), then add issuers from under-represented
-   sectors.
-2. Sample passages with `sample_passages` (all sections and exhibits), not only
-   rule-detector candidates. The rules only find what their patterns match.
-3. Label the sample with DeepSeek. Batch several passages per call if quality
-   holds: the rubric is about 3,300 of the tokens in every call.
-4. **Silver quality audit, negatives included.** A human checks a stratified
-   sample: at least 30 per predicted event class, and at least 100 predicted
-   `none` passages. That gives per-class silver precision, and a **miss rate**:
-   events hidden in `none`. Both get Wilson intervals.
+**Done:** corpus widened (10,660 filings, 103 issuers); pool_v1 of 1,000
+passages; Flash labels on all, v4-pro audit of 189 ($1.29 total); binary
+students trained on gold, silver and both. Snapshot of the gitignored data:
+`data/snapshots/2026-12-13-step3.tar.gz` (+ `.sha256`).
 
-**Milestone, not a fixed size:** 1,000 silver passages. Whether to label more
-is decided in Phase 7 from the learning curve and the per-class counts.
+**Silver audit** (`make silver-quality`,
+report `data/silver/labels/audit_report.md`):
+- Flash vs v4-pro agreement 172/189 = 0.91 [0.86, 0.94]. Weakest classes:
+  legal 5/8, guidance_raise 17/21, restructuring 20/23.
+- Flash's `requires_review` flag predicts disagreement: agreement 10/22 = 0.45
+  where set, 162/167 = 0.97 elsewhere. It is the usable confidence signal
+  (the annotation's `label` field is a class index, not a score).
+- Miss rate: 3 of 91 random Flash `none` rows are events for v4-pro (0.033
+  [0.011, 0.093]): about 25 hidden events (CI 8–70) in the 753 unaudited
+  `none` rows, against 114 training events.
 
-**Acceptance:** the silver set, its per-class distribution, and the audit's
-precision and miss rate per class.
+**Student comparison** (`make compare-silver DEVICE=mps`; report
+`data/models/phase6/report.md`; `make student-errors` writes `errors.md`). 269 eligible gold rows
+(36 events: acquisition 26, legal 5, restructuring 4, divestiture 1), 4
+issuer-grouped folds; per fold, silver rows sharing an issuer, filing or
+near-duplicate text with the evaluation rows are dropped (73–103 per fold,
+all by issuer). Leakage check empty. Threshold 0.5, one seed.
 
-### Phase 7 — Binary event model trained on silver
+| model | gold F1 / AP | silver F1 / AP | combined F1 / AP |
+|---|---|---|---|
+| TF-IDF | **0.605** / 0.562 | 0.462 / 0.431 | 0.581 / 0.545 |
+| DistilBERT | 0.543 / 0.550 | 0.549 / **0.647** | **0.612** / 0.514 |
+| FinBERT | 0.533 / 0.506 | 0.582 / 0.608 | 0.600 / 0.536 |
+| DeepSeek-flash (same rows) | 0.684 (P 0.628, R 0.750) | | |
+| DeepSeek-v4-pro (same rows) | 0.701 (P 0.659, R 0.750) | | |
 
-**Tasks**
-1. Train DistilBERT and FinBERT on gold plus silver; add RoBERTa-base, and
-   DeBERTa-v3 if it installs. Keep TF-IDF as the non-transformer baseline.
-   Evaluate on gold only, with grouped cross-validation (rule 4).
-2. **Learning curve:** gold only, then gold plus 250, 500, 1,000 and all
-   silver. Repeat per class for positives.
-3. Input variants: sentence; sentence + context; sentence + filing metadata
-   (form, section, filing date). Metadata targets Phase 2's shared error:
-   dated events from earlier periods.
-4. Weight gold above silver, or down-weight silver classes with a low audited
-   precision. Report whether it matters.
+- Silver helps the transformers: DistilBERT combined vs gold ΔF1 +0.068
+  [+0.007, +0.135] (paired group bootstrap, P(Δ ≤ 0) = 0.015); FinBERT
+  +0.067 [−0.054, +0.208]. It does not help TF-IDF (−0.024).
+- Silver-only transformers rank best (AP 0.647, 0.608) and reach recall
+  0.86–0.89, but at precision 0.40–0.43: they over-call relative to the human
+  rubric.
+- Best student (DistilBERT combined) is 0.072 F1 below Flash.
 
-**Decision rule for more silver:** label another batch if F1 still rises by
-≥ 0.02 per doubling of silver, or any class in scope is below 30 examples.
-Stop when the curve flattens and every class in scope meets its minimum.
+**Bottleneck diagnosis**
+1. **Task inputs / methodology (primary).** 17 of the best student's 23 false
+   positives cite a year before the filing year. Against the rubric's covered
+   period (Phase 7 re-count, `phase7.before_period`), 11 are historical: 9
+   with every date before the period, 2 partly before. The other 6 that cite
+   an earlier year fall inside a fiscal year that spans two calendar years.
+   The rubric labels historical restatements `none` by comparing the event
+   date with the filing's **period of report**, which DeepSeek's prompt
+   carries and the students' input does not.
+2. **Label quality (secondary, sets the ceiling).** Of the 7 rows every
+   student gets wrong, 4 are gold errors under the rubric (ZT Systems and
+   VMware in-period acquisitions labelled `none`; a Q3 10-Q Alphawave
+   restatement and a META boilerplate row labelled events). The other 3 (Hess,
+   Wiz, the FY2026 10-K Alphawave) are labelled correctly: those are student
+   errors. See the Phase 7 gold review. The teacher itself scores only 0.684 F1 against human gold, which
+   bounds what silver can teach under the current rubric reading.
+3. **Quantity (tertiary).** More silver helped the transformers by +0.07, but
+   silver-only does not beat combined, and the gain comes with precision loss.
+4. **Architecture (not the bottleneck).** DistilBERT ≈ FinBERT within noise;
+   domain pre-training gave nothing.
+5. **Measurement.** 36 evaluation events in 4 classes: 95% intervals on ΔF1
+   are about ±0.1. Differences under ~0.07 cannot be resolved on gold; the
+   test set (Phase 9) is needed for the gate, not just for independence.
 
-**Acceptance:** a learning curve and the best binary configuration, with
-DeepSeek on the same gold rows. Provisional target: F1 within 0.05 of DeepSeek.
+**Artifacts:** fold file, out-of-fold predictions, fits cache and metrics in
+`data/models/phase6/`; final models trained on all eligible rows in
+`models/phase6/<gold|silver|combined>/<tfidf|distilbert|finbert>` (2.0 GB,
+each with `provenance.json`: rows, events, label sources, data hashes).
+
+### Phase 7 — Close the gap to DeepSeek (binary) ✅ COMPLETE (2026-12-15) — candidate: 7.4 × 3 seeds + historical rule
+
+**Runner:** `make phase7 EXP=... [LABELS=corrected] DEVICE=mps`
+(`backend/app/models/phase7.py`); report `make phase7-report` →
+`data/models/phase7/<original|corrected>/report.md`. Each experiment writes
+`config.json` (data hashes, corrections hash, spec, training config),
+`run.json`, `metrics.json`, `oof.jsonl` and `probe.json`. Folds are built
+from the original labels and checked against `5eab9c0f78c30140`, so a label
+correction never moves a row. The baseline reuses Phase 6's cached fits
+exactly (F1 0.612 reproduced). Metadata runs use `max_length` 160 = the
+passage's 128 + 32 for the prefix (at most 25 tokens), so the passage keeps
+Phase 6's budget. The test pools in `data/test/` are not read by any of this.
+
+**Gold review (7 rows every student gets wrong; 4 corrections approved 2026-12-14).**
+`data/consolidated/gold_corrections.jsonl` records each row's original label,
+proposed label, rubric rule and evidence. All 7 are `approved` (4 change a
+label, 3 confirm it). Only approved rows apply,
+on load, under `--labels corrected`; `dataset.jsonl` is never edited.
+
+| row | filing | gold | proposed | rule |
+|---|---|---|---|---|
+| AMD ZT Systems closed 2025-03-31 | 10-K, FY to 2025-12-27 | none | **acquisition** | in-period |
+| AVGO VMware closed 2023-11-22 | 10-K, FY to 2024-11-03 | none | **acquisition** | in-period |
+| QCOM Alphawave, fiscal Q1 2026 (+$88M) | 10-Q, Q3 to 2026-06-28 | acquisition | **none** | historical restatement |
+| META "Critical Accounting Estimates" boilerplate | 10-Q | acquisition | **none** | no event in passage |
+| CVX Hess closed July 2025 | 10-Q, Q2 to 2026-06-30 | none | keep | historical |
+| GOOGL Wiz "expected to close in 2026" | 10-K | none | keep | unclosed transaction |
+| QCOM Alphawave, fiscal Q1 2026 (+$235M) | 10-K, FY to 2026-09-27 | acquisition | keep | in-period descriptive mention |
+
+The event count stays 36. Not reviewed here: 19 rows in
+`teacher_review_queue.jsonl` carry a `historical_conflict_*` reason (the same
+kind of disagreement); they are candidates for a later pass.
+
+**Results so far (original gold labels; report `data/models/phase7/original/report.md`):**
+
+| experiment | P | R | F1 | AP | FP | FP with all dates before period (of 25 such `none` rows) | probe Δ (in-period − past) |
+|---|---|---|---|---|---|---|---|
+| baseline (Phase 6 DistilBERT combined) | 0.531 | 0.722 | 0.612 | 0.514 | 23 | 9 | — |
+| 7.1 metadata prefix | 0.553 | 0.722 | 0.627 | 0.506 | 21 | 7 | +0.001 |
+| 7.1b + computed date relation | 0.568 | 0.694 | 0.625 | 0.531 | 19 | 7 | +0.061 (92% higher, 6 flips) |
+| **baseline + historical rule** | 0.650 | 0.722 | **0.684** | 0.578 | 14 | 0 | — |
+| 7.1b + historical rule | 0.676 | 0.694 | 0.685 | 0.574 | 12 | 0 | — |
+| DeepSeek-flash (same rows) | 0.628 | 0.750 | 0.684 | — | 16 | — | — |
+
+- **7.1 fails its criteria.** ΔF1 +0.015 [−0.040, +0.072], P(Δ ≤ 0) 0.33;
+  historical FPs fall 22% (9 → 7), not 50%.
+- **The model is not learning temporal relevance from raw dates.** Moving a
+  passage's fabricated filing facts from in-period to three years later
+  changes its mean score by +0.001 and flips no decision. Dates tokenize as
+  `202 ##6 - 08 - 06`, and comparing them is not learned from about 130
+  historical rows.
+- The signal is there: every gold row whose dates all precede the covered
+  period is `none` (25/25), as are 107 of 111 such silver rows. So **7.1b**
+  gives the model the comparison directly: the prefix adds
+  `dates <before period | partly before | in period | no date | no filing facts>`,
+  computed from the text and filing facts (never from a label, so it is also
+  available at inference). Limitation: the date parser misses fiscal-quarter
+  phrases such as "in the first quarter of fiscal 2026".
+- **7.1b: the model now reads the relation, but too weakly.** Probe Δ
+  +0.061, in-period copy higher for 92% of rows, 6 decisions flip; the mean
+  score on historical `none` rows falls 0.35 → 0.25. F1 is unchanged
+  (+0.013 [−0.059, +0.084]) because the clearest cases (Hess, CA, Brocade,
+  BodyArmor: "completed the acquisition") still score 0.88–0.98. Event
+  vocabulary outweighs one date token.
+- **7.1c: the rubric's historical rule as a fixed post-processing step**
+  (`phase7.historical_override`): if every date in the passage precedes the
+  covered period, the answer is `none`. It is the rubric's own rule ("however
+  precisely it is dated"), computed from text and filing facts only, and
+  needs no training. On the baseline's out-of-fold predictions: **F1 0.612 →
+  0.684 (+0.072 [+0.026, +0.136], P(Δ ≤ 0) = 0.0005)**, precision 0.531 →
+  0.650, recall unchanged, equal to DeepSeek-flash's 0.684. It overrides 9
+  rows, all `none` in gold. On silver, 4 of the 111 rows it fires on are
+  Flash events, so it is about 96% right there.
+  With the rule in place, metadata adds nothing (+0.000 / +0.001).
+- **Answer to "is the model learning temporal relevance?"** No, not from raw
+  dates. Only slightly from an explicit relation token. The reliable fix is
+  structural: the rule handles the date comparison and the model handles
+  whether an event is described. All later experiments report the rule
+  operating point, and the selection uses it.
+- Caveat: the diagnosis that led to the rule came from these same gold rows,
+  so the +0.072 is somewhat optimistic. The rule was not tuned (no threshold,
+  no parameters), and the test set will check it. The parser's misses
+  (fiscal-quarter phrases, undated restatements) are what remain.
+
+**Sequence on corrected labels** (`make phase7-sequence DEVICE=mps`,
+resumable, about 10 hours; log `data/models/phase7/sequence_corrected.log`).
+Every choice is pre-registered as "highest pooled F1 on the gold OOF rows,
+ties to the simpler setup" (`phase7 best`):
+1. baseline, 7.1 and 7.1b retrained on corrected gold;
+2. 7.2, 7.3 and 7.4, **each alone** on top of the best of baseline, 7.1 and
+   7.1b (ties to the simpler), so each contribution is measured against the
+   same base. Since 7.1c, "F1" in every selection means F1 **with the
+   historical rule** (the deployed decision). This change was made before any
+   corrected-label result existed;
+3. 7.5: F1 threshold from inner CV on the best of step 2;
+4. 7.6: seeds 1 and 2 of whichever of step 3 or its base is better.
+Selection uses the same gold rows the results are reported on. That is mild
+optimism, and it is why Phase 9's untouched test set makes the gate decision.
+
+**Results on corrected gold** (`data/models/phase7/corrected/report.md`; F1 with
+the historical rule; DeepSeek-flash on the same corrected rows: P 0.674 / R
+0.806 / **F1 0.734**):
+
+| experiment | P | R | F1 | AP | ΔF1 vs baseline [95% CI] |
+|---|---|---|---|---|---|
+| baseline (seed 20261129) | 0.725 | 0.806 | 0.763 | 0.705 | — |
+| 7.1 metadata | 0.707 | 0.806 | 0.753 | 0.672 | −0.010 [−0.077, +0.054] |
+| 7.1b date relation | 0.711 | 0.750 | 0.730 | 0.679 | −0.033 [−0.125, +0.050] |
+| 7.2 confident silver | 0.674 | 0.806 | 0.734 | 0.711 | −0.029 [−0.095, +0.025] |
+| 7.3 gold ×3 | 0.667 | 0.667 | 0.667 | 0.660 | −0.097 [−0.195, −0.014] |
+| 7.4 silver → gold | 0.737 | 0.778 | 0.757 | **0.768** | −0.006 [−0.055, +0.044] |
+| 7.5 inner-CV F1 threshold | 0.659 | 0.806 | 0.725 | 0.705 | −0.038 [−0.085, 0.000] |
+| 7.6 baseline seed 1 | 0.545 | 0.833 | 0.659 | 0.732 | −0.104 |
+| 7.6 baseline seed 2 | 0.527 | 0.806 | 0.637 | 0.736 | −0.126 |
+| **baseline, 3-seed mean score** | 0.600 | 0.833 | **0.698** | **0.743** | (no selection) |
+
+**Phase 7 conclusions**
+1. **Seed variance dominates every single-run comparison.** The same
+   configuration scores F1 0.637–0.763 across three seeds (sd 0.067). The
+   selected baseline was the luckiest seed, a winner's curse from picking the
+   best single run. No experiment in 7.1–7.5 differs from the baseline by more
+   than that spread, so **none has a demonstrated effect**. The bootstrap
+   intervals above cover sampling noise only, not seed noise.
+2. **What is stable is ranking.** AP is 0.705–0.736 across seeds, while
+   precision at 0.5 swings 0.53–0.73 at the same recall. The instability is in
+   where scores sit relative to 0.5 (calibration), not in what the model
+   learned. Averaging the three seeds' scores (no selection) gives F1 0.698
+   and AP 0.743.
+3. **The historical rule is the one robust gain:** +0.07 F1 on every
+   configuration and seed, deterministic, from the rubric.
+4. **Gold ×3 hurts** (recall 0.667, CI excludes 0). Over-weighting about 200
+   gold rows overfits. Dropped.
+5. **Inner-CV threshold (7.5) does not help:** it picks lower thresholds and
+   adds false positives. Fixed 0.5 stays.
+6. **Sequential silver → gold (7.4) has the best AP (0.768)**, the most
+   seed-stable metric, but on one seed. It is the only candidate worth
+   multi-seed confirmation (done in 7.7 below: adopted).
+7. **Temporal relevance:** confirmed again on corrected labels. The model
+   ignores raw dates (probe Δ 0.000) and reads the relation token weakly
+   (+0.042, 5 flips). The rule does the work.
+
+**Status vs acceptance before 7.7** (within 0.05 of Flash = F1 ≥ 0.684 here, recall ≥
+0.75): the 3-seed ensemble (0.698 / 0.833) and the 3-seed mean (0.687) pass
+narrowly. Individual seeds do not reliably pass. Gap to Flash: about 0.04 F1.
+
+**7.7 — 7.4 seed confirmation and the final candidate (2026-12-15).** 7.4
+re-run with seeds 1 and 2 (same folds, corrected labels, historical rule).
+Report: `data/models/phase7/corrected/stability.md` (`make phase7-stability`,
+cached predictions only).
+
+| family | seed F1 (20261129 / 1 / 2) | mean F1 ± sd | mean P | mean R | mean AP ± sd | ensemble P / R / F1 | ens. AP | ens. ECE |
+|---|---|---|---|---|---|---|---|---|
+| baseline | 0.763 / 0.659 / 0.637 | 0.687 ± 0.067 | 0.599 | 0.815 | 0.724 ± 0.017 | 0.600 / 0.833 / 0.698 | 0.743 | 0.127 |
+| **7.4 silver → gold** | 0.757 / 0.716 / 0.684 | **0.719 ± 0.036** | 0.677 | 0.769 | 0.725 ± 0.037 | **0.744 / 0.806 / 0.773** | 0.751 | **0.073** |
+| DeepSeek-flash | | | | | | 0.674 / 0.806 / 0.734 | | |
+
+Ensemble vs ensemble (paired group bootstrap): ΔF1 +0.076 [−0.002, +0.161],
+P(Δ ≤ 0) = 0.026; ΔAP +0.008 [−0.059, +0.062].
+
+**Findings**
+1. **Seed instability is mainly calibration.** Baseline seeds rank equally
+   well (ROC AUC 0.946–0.950, 25–27 events in the top 36) but differ in ECE
+   (0.093–0.147), rows flagged at 0.5 (40 vs 55) and oracle threshold (0.45 vs
+   0.95); 38 of 42 decision disagreements are gold `none` rows pushed over
+   0.5. 7.4 is better calibrated on every seed (ECE 0.067–0.084, oracle
+   thresholds 0.55–0.85) and its spread halves (sd 0.036). Its remaining
+   variation is partly ability: seed 2's ROC AUC is 0.933.
+2. **A calibrated single model does not match the ensemble.** Training-fold
+   calibration (Platt, isotonic, F1 threshold, prevalence, fitted on inner
+   out-of-fold scores of each outer training fold) was possible only for the
+   baseline seed with cached inner fits: best F1 0.757 (Platt, gold + silver
+   inner rows), not above its own 0.763 at 0.5. The seeds that need
+   calibration have no inner fits (≈ 3 hours to make); not run, since 7.4
+   already reduces the calibration error that motivated it and the ensemble
+   (0.773) is above every single-model number. A single 7.4 model at 0.5
+   averages 0.719 ± 0.036, and which seed you get is luck.
+3. **Pre-registered criterion not met, adopted anyway, with reasons.** The
+   rule was "adopt 7.4 if its 3-seed mean beats the baseline's by more than
+   1 sd": +0.032 vs 0.067. 7.4 is still chosen because the deployed object is
+   the ensemble, and both ensembles cost the same to run (same architecture,
+   size, inference path; sequential training only changes training). At equal
+   cost 7.4 is better or equal on every measure: mean F1, sd, ensemble F1
+   (P = 0.026, CI touching 0), AP, ECE. The evidence is suggestive, not
+   conclusive; Phase 9 decides.
+
+**Inference cost** (`make candidate-benchmark`, 256 silver passages, 8 GB
+M1, the Mac under memory pressure from other work; batch 1 latency, batch
+16 throughput):
+
+| members | device | load s | latency p50 / p90 ms | passages/s | peak RSS MB | weights MB |
+|---|---|---|---|---|---|---|
+| 1 | CPU | 5.8 | 182 / 251 | 5.7 | 866 | 268 |
+| 3 | CPU | 5.5 | 563 / 756 | 1.4 | 1,086 | 803 |
+| 1 | MPS | 6.1 | 31 / 40 | 34.6 | 430 | 268 |
+| 3 | MPS | 7.8 | 117 / 149 | 11.5 | 408 | 803 |
+
+The ensemble costs about 3–4× the compute and 3× the disk; memory grows only
+~25% on CPU. Even on CPU, 1.4 passages/s is enough for a filing pipeline
+(≈ 5,000 passages an hour) and far cheaper than an API call.
+
+**Final candidate (frozen for Phase 9):** `models/phase7/candidate/`
+(`make candidate`, ≈ 50 min on MPS). Three DistilBERT members (seeds
+20261129, 1, 2), each trained on 955 agreed silver rows, then on all 269
+corrected gold rows (2 epochs, LR 1e-5); mean event probability, threshold
+0.5, then the historical rule. `manifest.json` records the spec, members,
+rule, training rows (1,224; 150 events), provenance, the CV estimate (F1
+0.773) and `test_sets_used: false`. `candidate predict` refuses `data/test/`
+without `--phase9`. Fallback if efficiency matters more than stability: a
+single member (seed 20261129), at the cost of seed luck.
+
+**Phase 7 acceptance:** met on CV. Ensemble F1 0.773 vs Flash 0.734 on the
+same 269 rows (+0.039 above Flash), recall 0.806 ≥ 0.75.
+Recall is still short of the Phase 9 gate's 0.90; that gate is decided on the
+test set only.
+
+**Next: Phase 9.** Blind human labelling of `data/test/` (≈ 3–4 hours,
+432 passages), then the frozen candidate and DeepSeek-flash (≈ $0.20, needs
+approval) on identical rows.
+
+**Temporal probe.** For metadata runs, each of the 112 dated evaluation rows
+is also scored by the same fold model under fabricated filing facts: once
+with its latest date inside the covered period, once three years later. Only
+scored, never trained on. If the model uses the metadata, the in-period copy
+scores higher.
+
+Every experiment reuses Phase 6's folds (`5eab9c0f78c30140`), leakage guard,
+evaluation rows and bootstrap; no API calls; DistilBERT first (fastest and
+best), FinBERT only for the winning setup. Each transformer regime takes 1–2.5
+hours on the 8 GB M1, so they run one at a time, cheapest first.
+
+| # | experiment | change | success criterion (vs DistilBERT combined, 0.612) |
+|---|---|---|---|
+| 7.1 | **Filing-metadata input** | prefix `<form> filed <date> period <period of report> <section> \| ` (the facts DeepSeek's prompt gets; gold from the filing index, silver from the pool; 48 gold rows without facts get `unknown`) | FPs with every date before the covered period fall by ≥ 50% (baseline 9 of 25 such `none` rows); ΔF1 ≥ +0.03 with P(Δ ≤ 0) < 0.2; probe in-period > past |
+| 7.2 | **Confidence-filtered silver** | drop Flash `requires_review` rows (42); variant: keep only audited-agree events + all `none` | precision ≥ +0.03 at equal recall |
+| 7.3 | **Gold-weighted** | gold rows ×3 (oversampled) in combined | ΔF1 ≥ +0.02; report whether it matters |
+| 7.4 | **Sequential** | fine-tune on silver (stage 1, per fold), then on the fold's gold (stage 2, 2 epochs, LR 1e-5) | ΔF1 ≥ +0.02 over 7.1–7.3's best |
+| 7.5 | **Threshold from inner CV** | F1-maximising threshold from grouped inner CV on each training fold only (`nested_threshold(metric="f1")`) | turns the silver models' AP into F1 |
+| 7.6 | **Seed variance** | best setup × 3 seeds | reported std; decisions need Δ > 2 std |
+
+Order: 7.1 (largest expected effect, addresses the diagnosed cause) → 7.5
+(TF-IDF and cached scores first, nearly free) → 7.2 → 7.3 → 7.4 → 7.6.
+Architecture (RoBERTa-base, DeBERTa-v3) only if 7.1–7.5 stall below the
+target; memory on the 8 GB M1 is the constraint.
+
+**Phase 7 acceptance:** binary F1 within 0.05 of DeepSeek-flash on the 269
+gold rows (≥ 0.634) with recall ≥ 0.75, chosen without touching the test set.
+**More silver** only if 7.1–7.3 leave F1 rising with data (learning curve
+250/500/955) and a paid-batch estimate is approved.
 
 ### Phase 8 — Event type classification
 
@@ -735,9 +1012,58 @@ DeepSeek on the same gold rows. Provisional target: F1 within 0.05 of DeepSeek.
 **Acceptance:** per-class precision and recall on gold, next to DeepSeek's,
 and a chosen architecture.
 
-### Phase 9 — Independent evaluation and the replacement gate
+### Phase 9 — Independent evaluation and the replacement gate ✅ RUN (2026-12-16) — gate FAIL on recall only; candidate ≥ Flash on F1
+
+**Result (2026-12-16).** Report: `data/test/phase9/report.md`
+(`make phase9-predict`, `phase9-teacher` [$0.15], `phase9-queue`,
+`phase9-review`, `phase9-score`; module `app/evaluation/phase9.py`).
+Labelling by **discrepancy adjudication** instead of a full pass: where the
+frozen candidate and Flash agree (event vs none) that answer is the
+reference; the 39 of 432 passages where they disagree were labelled by the
+user, blind to both answers (0 skipped). Bias: rows both systems get wrong
+the same way are never seen, so absolute recall is optimistic for both; the
+comparison between them is the reliable part.
+
+| pool | system | events | P [95% CI] | R [95% CI] | F1 |
+|---|---|---|---|---|---|
+| representative (300) | **candidate** | 14 | 1.000 [0.74, 1.00] | 0.786 [0.52, 0.92] | **0.880** |
+| representative (300) | Flash | 14 | 1.000 [0.72, 1.00] | 0.714 [0.45, 0.88] | 0.833 |
+| challenge (132) | candidate | 23 | 1.000 [0.78, 1.00] | 0.609 [0.41, 0.78] | 0.757 |
+| challenge (132) | Flash | 23 | 0.950 [0.76, 0.99] | 0.826 [0.63, 0.93] | **0.884** |
+
+- **Gate:** F1 within 0.05 of Flash — yes (+0.047 above it); recall ≥ 0.90 —
+  no (0.786). **FAIL on recall**, which Flash fails too (0.714). With 14
+  representative events the intervals are wide.
+- On ordinary filings the local model matches or beats Flash with no false
+  alarms. On the challenge pool it misses rarer kinds Flash catches
+  (guidance raise 3, restructuring 2, acquisition 2, guidance cut 1, legal 1);
+  Flash's misses were mostly management changes (3) on the representative
+  pool.
+- Decision for the user: the recall ≥ 0.90 bar was set before knowing the
+  teacher itself scores ~0.71–0.83; a gate relative to Flash ("F1 and recall
+  no worse than Flash − 0.05") would pass on the representative pool and
+  fail on the challenge pool (recall −0.22).
+
 
 **Strategy written:** [`test-set-strategy.md`](test-set-strategy.md).
+
+**Prepared 2026-12-14 (unlabelled):** the 12 reserved issuers' filings are
+collected (`make collect-reserved`: 1,224 filings, 8-Ks since 2019, 10-K/Q
+since 2021; BAC 15 and GS 25 are thin, EDGAR's listing limit).
+`make test-pool` (`app/evaluation/test_pool.py`) wrote two disjoint, blind
+files from reserved issuers only, excluding every gold and silver row:
+- `data/test/representative_v1.jsonl`: 300 random passages, 12 issuers,
+  largest share 8.3%. Expect ~4% events (the silver random stratum's rate),
+  i.e. ~12 events: enough for precision and false-alarm rate, not for a
+  recall ≥ 0.90 claim on its own.
+- `data/test/challenge_v1.jsonl`: 132 targeted passages (quota 150) over 13
+  strata aimed at all nine classes (`CLASS_STRATA`). Short of candidates:
+  completed 2.01 acquisitions 1, guidance-cut wording 8, 2.05 exit costs 11.
+  `guidance_cut` and `earnings_miss` may still be absent after labelling.
+- **Remaining:** blind human labelling with the frozen rubric (≈ 3–4 hours
+  for 432 passages); then DeepSeek-flash on the same rows (≈ $0.20, needs
+  approval). Phase 7 has frozen its candidate (`models/phase7/candidate/`,
+  2026-12-15) without touching the test set, so labelling can start.
 
 **Tasks**
 1. Collect the reserved issuers: 12 across under-represented sectors

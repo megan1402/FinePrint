@@ -157,6 +157,9 @@ def candidates(
     *,
     content_hash: Callable[[str], str],
     sections: Callable[[str], Sequence[tuple[str, str]]],
+    keyword_strata: Sequence[
+        tuple[str, re.Pattern[str], frozenset[str]]
+    ] = KEYWORD_STRATA,
 ) -> dict[str, list[tuple[str, str, str | None, str]]]:
     """``stratum -> [(id, text, context, section key)]`` for one document."""
     from_sections: list[tuple[str, list[str]]] = [
@@ -181,7 +184,7 @@ def candidates(
                 stratum = "8k_results"
             if stratum is not None:
                 found[stratum].append(row)
-            for name, pattern, forms in KEYWORD_STRATA:
+            for name, pattern, forms in keyword_strata:
                 if document.form in forms and pattern.search(text):
                     found[name].append(row)
     # Keep a stable pseudo-random few per document: the lowest content hashes.
@@ -216,11 +219,15 @@ def draw(
     return chosen
 
 
-def quotas(total: int, random_share: float) -> dict[str, int]:
+def quotas(
+    total: int,
+    random_share: float,
+    weights: Mapping[str, float] = TARGET_WEIGHTS,
+) -> dict[str, int]:
     """Passages per stratum for a pool of ``total``."""
     random_quota = round(total * random_share)
     targeted = total - random_quota
-    plan = {name: int(targeted * weight) for name, weight in TARGET_WEIGHTS.items()}
+    plan = {name: int(targeted * weight) for name, weight in weights.items()}
     plan["random"] = total - sum(plan.values())
     return plan
 
@@ -264,6 +271,7 @@ def pool_from_candidates(
     seed: int,
     excluded_ids: set[str],
     sectors: Mapping[str, str],
+    weights: Mapping[str, float] = TARGET_WEIGHTS,
 ) -> tuple[list[PoolPassage], dict[str, int]]:
     """Sample from per-document candidates. Documents carry metadata only (their
     text may be empty), so a large corpus is never held in memory at once."""
@@ -285,7 +293,7 @@ def pool_from_candidates(
     rng = random.Random(seed)
     taken: set[str] = set()
     chosen: list[PoolPassage] = []
-    plan = quotas(total, random_share)
+    plan = quotas(total, random_share, weights)
     # Rare strata first, so the random draw cannot use up their passages.
     for stratum in sorted(plan, key=lambda name: (name == "random", name)):
         for passage_id, text, context, key, doc in draw(
@@ -333,10 +341,15 @@ def summarise(
 # --- Corpus access (not unit-tested: reads the local index) ---------------------
 
 
-def document_refs(excluded_accessions: set[str]) -> list[tuple[Document, str]]:
+def document_refs(
+    excluded_accessions: set[str], *, reserved_only: bool = False
+) -> list[tuple[Document, str]]:
     """``(metadata, path)`` for every stored document outside the reserved
-    issuers and gold filings. Text is read later, in a worker."""
-    from app.evaluation.reserved import drop_reserved
+    issuers and gold filings. Text is read later, in a worker.
+
+    With ``reserved_only``, the opposite: **only** the reserved test issuers'
+    documents, for the blind test set and nothing else."""
+    from app.evaluation.reserved import drop_reserved, is_reserved
     from app.ingestion import store
 
     connection = store.connect()
@@ -345,7 +358,15 @@ def document_refs(excluded_accessions: set[str]) -> list[tuple[Document, str]]:
         companies = store.get_companies(connection)
     finally:
         connection.close()
-    filings = drop_reserved(filings, companies)
+    if reserved_only:
+        keep = {
+            str(cik)
+            for cik, ticker in zip(companies["cik"], companies["ticker"], strict=True)
+            if is_reserved(ticker)
+        }
+        filings = filings[filings["cik"].astype(str).isin(keep)]
+    else:
+        filings = drop_reserved(filings, companies)
     tickers = dict(zip(companies["cik"], companies["ticker"], strict=True))
 
     refs: list[tuple[Document, str]] = []
@@ -378,7 +399,12 @@ def _text_or_none(value: object) -> str | None:
     return text or None
 
 
-def read_candidates(ref: tuple[Document, str]) -> tuple[Document, Candidates]:
+def read_candidates(
+    ref: tuple[Document, str],
+    keyword_strata: Sequence[
+        tuple[str, re.Pattern[str], frozenset[str]]
+    ] = KEYWORD_STRATA,
+) -> tuple[Document, Candidates]:
     """Worker: read one document and return its candidates (metadata only)."""
     from app.extraction.html import html_to_text
     from app.models.consolidate import content_hash
@@ -386,7 +412,10 @@ def read_candidates(ref: tuple[Document, str]) -> tuple[Document, Candidates]:
     meta, path = ref
     text = html_to_text(Path(path).read_text(encoding="utf-8", errors="replace"))
     found = candidates(
-        replace(meta, text=text), content_hash=content_hash, sections=split_sections
+        replace(meta, text=text),
+        content_hash=content_hash,
+        sections=split_sections,
+        keyword_strata=keyword_strata,
     )
     return meta, found
 

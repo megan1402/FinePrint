@@ -82,6 +82,9 @@ class Example:
         Provenance, in source order.
     section_key:
         The filing section of the first source that records one.
+    label_source:
+        Who assigned ``label``: ``human`` for the reviewed gold set, or
+        ``teacher:<model>`` for silver labels.
     """
 
     canonical_id: str
@@ -94,6 +97,7 @@ class Example:
     source_files: tuple[str, ...] = ()
     source_ids: tuple[str, ...] = ()
     section_key: str | None = None
+    label_source: str = "human"
 
 
 def load_examples(

@@ -404,7 +404,7 @@ def _print_item(
     if ticker or accession:
         print(f"  source:   {ticker or '?'} {accession or ''} {section or ''}".rstrip())
 
-    print(f"  existing: {', '.join(item.labels) if item.labels else '(none)'}")
+    print(f"  existing: {', '.join(item.labels) if item.labels else '(no label yet)'}")
     print(f"  {text}")
     for line in item.details:
         print(f"  {line}")

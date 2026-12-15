@@ -225,8 +225,10 @@ def nested_threshold(
     max_folds: int = INNER_FOLDS,
     min_positives: int = INNER_MIN_POSITIVES,
     thresholds: Sequence[float] = NESTED_THRESHOLDS,
+    metric: str = "f05",
 ) -> tuple[float, int]:
-    """The F0.5-maximising threshold, from grouped CV inside ``train_rows``.
+    """The ``metric``-maximising threshold (F0.5 by default), from grouped CV
+    inside ``train_rows``.
 
     Only the outer training fold is touched. Ties go to the higher threshold.
 
@@ -249,7 +251,7 @@ def nested_threshold(
     for fold in grouped_folds(train_rows, folds=folds):
         scores.extend(fit_predict(fold.train, fold.validation))
         labels.extend(example.label for example in fold.validation)
-    chosen = best_threshold(labels, scores, thresholds=thresholds, metric="f05")
+    chosen = best_threshold(labels, scores, thresholds=thresholds, metric=metric)
     return chosen.threshold, folds
 
 

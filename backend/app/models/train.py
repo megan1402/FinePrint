@@ -173,6 +173,7 @@ def train(
     *,
     config: TrainingConfig,
     output_dir: Path | None = None,
+    init_from: Path | None = None,
 ) -> TrainingResult:
     """Fine-tune ``config.model_name`` and score ``validation_examples``.
 
@@ -188,6 +189,10 @@ def train(
     output_dir:
         Where to save the checkpoint. ``None`` keeps it in memory only, which
         is what cross-validation wants.
+    init_from:
+        A saved checkpoint to continue fine-tuning from (sequential training),
+        instead of the pretrained ``config.model_name``. The tokenizer is
+        always ``config.model_name``'s.
 
     Returns
     -------
@@ -213,7 +218,7 @@ def train(
 
     tokenizer = transformers.AutoTokenizer.from_pretrained(config.model_name)
     model = transformers.AutoModelForSequenceClassification.from_pretrained(
-        config.model_name,
+        str(init_from) if init_from is not None else config.model_name,
         num_labels=2,
         ignore_mismatched_sizes=True,
     )
