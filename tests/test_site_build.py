@@ -140,3 +140,17 @@ def test_display_names_are_curated_or_title_cased():
     assert display_name("MSFT", "MICROSOFT CORP") == "Microsoft Corporation"
     assert display_name("ZZZ", "ACME WIDGETS & CO") == "Acme Widgets & Co"
     assert display_name("ZZZ", "Acme Widgets Inc.") == "Acme Widgets Inc."
+
+
+def test_consecutive_passages_merge_into_one_excerpt():
+    from app.site.build import excerpt_blocks, marked_block
+
+    a = {"document": "d", "position": 1, "text": "B", "context": "A … B … C"}
+    b = {"document": "d", "position": 2, "text": "C", "context": "B … C … D"}
+    c = {"document": "d", "position": 7, "text": "X", "context": None}
+    blocks = excerpt_blocks([c, b, a])
+    assert [[p["position"] for p in blk] for blk in blocks] == [[1, 2], [7]]
+    html = marked_block(blocks[0])
+    assert html.count("<mark>") == 2
+    assert html.startswith('<blockquote class="passage">A … <mark>B')
+    assert html.endswith("</mark> … D</blockquote>")

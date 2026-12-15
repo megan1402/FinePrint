@@ -340,15 +340,42 @@ source passage.</p>
     )
 
 
-def marked_context(passage: Mapping[str, Any]) -> str:
+def _split_context(passage: Mapping[str, Any]) -> tuple[str, str]:
+    """The context before and after a passage (empty when unknown)."""
     text, context = passage.get("text") or "", passage.get("context")
     if not context or text not in context:
-        return f'<blockquote class="passage">{esc(text)}</blockquote>'
+        return "", ""
     before, after = context.split(text, 1)
-    return (
-        f'<blockquote class="passage">{esc(before)}<mark>{esc(text)}</mark>'
-        f"{esc(after)}</blockquote>"
-    )
+    return before, after
+
+
+def excerpt_blocks(
+    passages: Sequence[Mapping[str, Any]],
+) -> list[list[Mapping[str, Any]]]:
+    """Runs of consecutive passages of one document, in reading order, so a
+    grouped event reads as one excerpt instead of overlapping repeats."""
+    ordered = sorted(passages, key=lambda p: (p["document"], p["position"]))
+    blocks: list[list[Mapping[str, Any]]] = []
+    for p in ordered:
+        last = blocks[-1][-1] if blocks else None
+        if (
+            last
+            and last["document"] == p["document"]
+            and p["position"] == last["position"] + 1
+        ):
+            blocks[-1].append(p)
+        else:
+            blocks.append([p])
+    return blocks
+
+
+def marked_block(block: Sequence[Mapping[str, Any]]) -> str:
+    """One excerpt: context before the first passage, the passages marked,
+    context after the last."""
+    before, _ = _split_context(block[0])
+    _, after = _split_context(block[-1])
+    marked = " ".join(f"<mark>{esc(p.get('text') or '')}</mark>" for p in block)
+    return f'<blockquote class="passage">{esc(before)}{marked}{esc(after)}</blockquote>'
 
 
 def event_page(event: Mapping[str, Any], data: Mapping[str, Any]) -> str:
@@ -360,12 +387,16 @@ def event_page(event: Mapping[str, Any], data: Mapping[str, Any]) -> str:
     hints = json.loads(event["type_hints"])
     items = filing.get("items") or ""
     base = filing["url"].rsplit("/", 1)[0]
+    blocks = excerpt_blocks(passages)
+    lead = event["evidence_passage_id"]
     sources = "".join(
-        f"""<h3>Passage {i}{" (main evidence)" if i == 1 else ""}</h3>
-{marked_context(p)}
-<p class="faint">From <a href="{esc(base + "/" + p["document"])}" rel="nofollow">{esc(p["document"])}</a>,
-section {esc(p["section_key"])}. Detector score {p["score"]:.2f}.</p>"""
-        for i, p in enumerate(passages, start=1)
+        f"""<h3>Excerpt {i}{" (main evidence)" if any(p["passage_id"] == lead for p in block) else ""}</h3>
+{marked_block(block)}
+<p class="faint">Highlighted: what the model flagged. From
+<a href="{esc(base + "/" + block[0]["document"])}" rel="nofollow">{esc(block[0]["document"])}</a>,
+section {esc(block[0]["section_key"])}. Detector score
+{max(p["score"] for p in block):.2f}.</p>"""
+        for i, block in enumerate(blocks, start=1)
     )
     related = ""
     if event["status"] == "possible_repeat" and event.get("related_event_id"):
