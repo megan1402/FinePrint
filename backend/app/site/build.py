@@ -35,6 +35,44 @@ NEW_YORK: Final[ZoneInfo] = ZoneInfo("America/New_York")
 SITE_NAME: Final[str] = "SignalForge"
 HORIZONS: Final[tuple[int, ...]] = (1, 3, 5, 20)
 
+#: Display names for the launch companies (EDGAR's registered names are in
+#: capitals); any other company falls back to :func:`display_name`.
+DISPLAY_NAMES: Final[dict[str, str]] = {
+    "AAPL": "Apple Inc.",
+    "MSFT": "Microsoft Corporation",
+    "NVDA": "NVIDIA Corporation",
+    "AMZN": "Amazon.com, Inc.",
+    "GOOGL": "Alphabet Inc.",
+    "META": "Meta Platforms, Inc.",
+    "TSLA": "Tesla, Inc.",
+    "AVGO": "Broadcom Inc.",
+    "AMD": "Advanced Micro Devices, Inc.",
+    "INTC": "Intel Corporation",
+    "QCOM": "Qualcomm Incorporated",
+    "JPM": "JPMorgan Chase & Co.",
+    "WFC": "Wells Fargo & Company",
+    "JNJ": "Johnson & Johnson",
+    "LLY": "Eli Lilly and Company",
+    "UNH": "UnitedHealth Group Incorporated",
+    "XOM": "Exxon Mobil Corporation",
+    "CVX": "Chevron Corporation",
+    "WMT": "Walmart Inc.",
+    "DIS": "The Walt Disney Company",
+}
+
+
+def display_name(ticker: str, registered: str) -> str:
+    """A readable company name: curated, else EDGAR's name in title case."""
+    if ticker in DISPLAY_NAMES:
+        return DISPLAY_NAMES[ticker]
+    if registered.isupper():
+        return " ".join(
+            w if w in {"&", "INC", "LLC", "PLC"} else w.capitalize()
+            for w in registered.split()
+        )
+    return registered
+
+
 TYPE_LABELS: Final[dict[str, str]] = {
     "acquisition": "Acquisition",
     "divestiture": "Divestiture",
@@ -142,7 +180,10 @@ Read the source passage before relying on any of it. Not investment advice.
 
 
 def load(conn: sqlite3.Connection) -> dict[str, Any]:
-    companies = {r["ticker"]: dict(r) for r in conn.execute("SELECT * FROM companies")}
+    companies = {
+        r["ticker"]: {**dict(r), "name": display_name(r["ticker"], r["name"])}
+        for r in conn.execute("SELECT * FROM companies")
+    }
     filings = {
         r["accession_number"]: dict(r) for r in conn.execute("SELECT * FROM filings")
     }

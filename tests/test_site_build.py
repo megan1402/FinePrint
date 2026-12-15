@@ -132,3 +132,11 @@ def test_formatters():
     assert day_label("2025-03-03T21:30:00+00:00") == "3 Mar 2025"
     assert ny_time("2025-07-02T20:30:00+00:00") == "2 Jul 2025, 4:30 pm ET"
     assert summary("word " * 100, 20).endswith("…")
+
+
+def test_display_names_are_curated_or_title_cased():
+    from app.site.build import display_name
+
+    assert display_name("MSFT", "MICROSOFT CORP") == "Microsoft Corporation"
+    assert display_name("ZZZ", "ACME WIDGETS & CO") == "Acme Widgets & Co"
+    assert display_name("ZZZ", "Acme Widgets Inc.") == "Acme Widgets Inc."
