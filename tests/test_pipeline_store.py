@@ -167,3 +167,14 @@ def test_link_repeats_marks_periodic_events_that_echo_an_8k(tmp_path):
             "SELECT identity FROM events WHERE accession_number='A1'"
         ).fetchone()[0]
     )
+
+
+def test_ticker_fallback_never_replaces_a_real_company_name(tmp_path):
+    conn = setup(tmp_path)
+    store.upsert_company(conn, "AAPL", "0000320193", "Apple Inc.")
+    store.upsert_company(conn, "AAPL", "0000320193", "AAPL")
+    assert conn.execute("SELECT name FROM companies").fetchone()[0] == "Apple Inc."
+    store.upsert_company(conn, "AAPL", "0000320193", "Apple Inc. (new)")
+    assert (
+        conn.execute("SELECT name FROM companies").fetchone()[0] == "Apple Inc. (new)"
+    )

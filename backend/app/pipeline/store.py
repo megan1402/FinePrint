@@ -116,10 +116,13 @@ class DetectionRow:
 
 
 def upsert_company(conn: sqlite3.Connection, ticker: str, cik: str, name: str) -> None:
+    """Insert or update a company. A bare-ticker fallback name never replaces
+    a real one already stored."""
     with conn:
         conn.execute(
             "INSERT INTO companies VALUES (?, ?, ?) ON CONFLICT(ticker) DO UPDATE "
-            "SET cik = excluded.cik, name = excluded.name",
+            "SET cik = excluded.cik, name = CASE WHEN excluded.name = "
+            "excluded.ticker THEN companies.name ELSE excluded.name END",
             (ticker, cik, name),
         )
 
