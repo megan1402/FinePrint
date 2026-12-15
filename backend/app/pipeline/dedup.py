@@ -28,7 +28,9 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Final
 
-#: Identity overlap (Jaccard) at which two passages are the same event.
+from app.pipeline.classify import UNCLASSIFIED
+
+#: Identity overlap (:func:`overlap`) at which two passages are the same event.
 SAME_IDENTITY: Final[float] = 0.3
 #: Word overlap (Jaccard) at which two passages are the same text.
 SAME_TEXT: Final[float] = 0.6
@@ -50,7 +52,8 @@ _GENERIC_WORDS: Final[str] = """
     merger offer purchase sale acquisition press release pursuant section note
     january february march april may june july august september october
     november december q1 q2 q3 q4 fy quarter fiscal year mr ms mrs dr
-    u.s us united states gaap non-gaap nyse nasdaq eps revenue
+    u.s us united states gaap non-gaap nyse nasdaq eps revenue ceo cfo coo cto
+    today
 """
 GENERIC: Final[frozenset[str]] = frozenset(_GENERIC_WORDS.split())
 
@@ -60,8 +63,8 @@ def identity(text: str, issuer_words: Iterable[str] = ()) -> frozenset[str]:
     skip = GENERIC | {w.lower() for w in issuer_words}
     tokens: set[str] = set()
     for match in _NAME.finditer(text):
-        for word in match.group(0).replace("’", "'").split():
-            word = word.strip(".,'&-").lower()
+        for raw in match.group(0).replace("’", "'").split():
+            word = raw.removesuffix("'s").strip(".,'&-").lower()
             if len(word) > 2 and word not in skip and not word.isdigit():
                 tokens.add(word)
     for match in _MONEY.finditer(text):
@@ -77,6 +80,15 @@ def words(text: str) -> frozenset[str]:
     return frozenset(_WORD.findall(text.lower()))
 
 
+def overlap(a: frozenset[str], b: frozenset[str]) -> float:
+    """Share of the smaller identity found in the larger (overlap coefficient).
+
+    Better than Jaccard here: a passage that adds a biography (previous
+    employers) to the officer's name is still about the same officer.
+    """
+    return len(a & b) / min(len(a), len(b)) if a and b else 0.0
+
+
 @dataclass(frozen=True)
 class Flagged:
     """A detected, typed passage awaiting grouping."""
@@ -86,23 +98,44 @@ class Flagged:
     score: float
     text: str
     identity: frozenset[str]
+    document: str = ""
 
 
-def same_event(a: Flagged, b: Flagged) -> bool:
-    if a.event_type != b.event_type:
-        return False
-    if not a.identity and not b.identity:
-        return True
+def _related(a: Flagged, b: Flagged) -> bool:
     return (
-        jaccard(a.identity, b.identity) >= SAME_IDENTITY
+        overlap(a.identity, b.identity) >= SAME_IDENTITY
         or jaccard(words(a.text), words(b.text)) >= SAME_TEXT
     )
 
 
+def same_event(a: Flagged, b: Flagged) -> bool:
+    """Whether two passages of one filing describe one event.
+
+    * Two typed passages of different types: never.
+    * Same type: when either names no one (nothing to tell them apart), or
+      they share names or wording.
+    * An unclassified passage joins a typed one when they share names or
+      wording (a salary paragraph beside the appointment it belongs to).
+    * Two unclassified passages: same document, or shared names or wording.
+    """
+    a_typed, b_typed = a.event_type != UNCLASSIFIED, b.event_type != UNCLASSIFIED
+    if a_typed and b_typed:
+        if a.event_type != b.event_type:
+            return False
+        return not a.identity or not b.identity or _related(a, b)
+    if a_typed or b_typed:
+        return _related(a, b)
+    return (bool(a.document) and a.document == b.document) or _related(a, b)
+
+
 def group(flagged: Sequence[Flagged]) -> list[list[Flagged]]:
-    """Connected components of :func:`same_event`, strongest passage first;
-    groups ordered by their first passage's position in the filing."""
+    """Connected components of :func:`same_event`, never mixing two types.
+
+    Each group is ordered with its typed passages first, strongest first; the
+    groups are ordered by their earliest passage.
+    """
     parent = list(range(len(flagged)))
+    kinds: list[set[str]] = [{f.event_type} - {UNCLASSIFIED} for f in flagged]
 
     def find(i: int) -> int:
         while parent[i] != i:
@@ -112,16 +145,31 @@ def group(flagged: Sequence[Flagged]) -> list[list[Flagged]]:
 
     for i in range(len(flagged)):
         for j in range(i + 1, len(flagged)):
-            if same_event(flagged[i], flagged[j]):
-                parent[find(i)] = find(j)
+            ri, rj = find(i), find(j)
+            if ri == rj or not same_event(flagged[i], flagged[j]):
+                continue
+            if len(kinds[ri] | kinds[rj]) > 1:
+                continue  # an unclassified bridge between two types
+            parent[ri] = rj
+            kinds[rj] |= kinds[ri]
     components: dict[int, list[int]] = {}
     for i in range(len(flagged)):
         components.setdefault(find(i), []).append(i)
     groups = sorted(components.values(), key=min)
     return [
-        sorted((flagged[i] for i in members), key=lambda f: -f.score)
+        sorted(
+            (flagged[i] for i in members),
+            key=lambda f: (f.event_type == UNCLASSIFIED, -f.score),
+        )
         for members in groups
     ]
+
+
+def group_type(members: Sequence[Flagged]) -> str:
+    """The group's type: its typed passages' type, else unclassified."""
+    return next(
+        (m.event_type for m in members if m.event_type != UNCLASSIFIED), UNCLASSIFIED
+    )
 
 
 @dataclass(frozen=True)
@@ -149,7 +197,7 @@ def possible_repeat(
         age = (disclosed_on - prior.disclosed_on).days
         if prior.event_type != event_type or not 0 <= age <= REPEAT_WINDOW_DAYS:
             continue
-        overlap = jaccard(ident, prior.identity)
-        if overlap >= SAME_IDENTITY and (best is None or overlap > best[0]):
-            best = (overlap, prior.event_id)
+        shared = overlap(ident, prior.identity)
+        if shared >= SAME_IDENTITY and (best is None or shared > best[0]):
+            best = (shared, prior.event_id)
     return best[1] if best else None

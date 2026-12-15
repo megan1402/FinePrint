@@ -1,9 +1,11 @@
 from datetime import date
 
+from app.pipeline.classify import UNCLASSIFIED
 from app.pipeline.dedup import (
     Flagged,
     Prior,
     group,
+    group_type,
     identity,
     possible_repeat,
 )
@@ -82,3 +84,59 @@ def test_periodic_report_event_links_to_recent_8k_with_shared_identity():
         )
         is None
     )
+
+
+def test_biography_and_salary_paragraphs_join_the_appointment():
+    appointment = flagged(
+        "a",
+        "management_change",
+        "The Board appointed Kevan Parekh as Chief Financial Officer, succeeding "
+        "Luca Maestri.",
+    )
+    no_names = flagged(
+        "b", "management_change", "As part of the previously announced transition plan"
+    )
+    biography = flagged(
+        "c",
+        "management_change",
+        "Prior to joining, Mr. Parekh held roles at Thomson Reuters and General Motors.",
+    )
+    salary = flagged(
+        "d", UNCLASSIFIED, "Mr. Parekh's annual salary was increased to $1 million."
+    )
+    groups = group([appointment, no_names, biography, salary])
+    assert len(groups) == 1
+    assert group_type(groups[0]) == "management_change"
+    assert groups[0][-1].passage_id == "d"  # unclassified passages last
+
+
+def test_unclassified_passages_of_one_press_release_merge():
+    a = Flagged(
+        "a",
+        UNCLASSIFIED,
+        0.9,
+        "Tim Cook said record quarter.",
+        frozenset({"tim", "cook"}),
+        "ex99.htm",
+    )
+    b = Flagged(
+        "b",
+        UNCLASSIFIED,
+        0.8,
+        "Kevan Parekh said margins.",
+        frozenset({"kevan", "parekh"}),
+        "ex99.htm",
+    )
+    c = Flagged(
+        "c", UNCLASSIFIED, 0.8, "Other text.", frozenset({"globex"}), "main.htm"
+    )
+    assert len(group([a, b, c])) == 2
+
+
+def test_an_unclassified_bridge_never_merges_two_types():
+    deal = flagged("a", "acquisition", "Completed the acquisition of Acme Robotics.")
+    cuts = flagged("b", "restructuring", "Restructuring at Globex Systems announced.")
+    bridge = flagged("c", UNCLASSIFIED, "Acme Robotics and Globex Systems update.")
+    groups = group([deal, cuts, bridge])
+    assert len(groups) == 2
+    assert {group_type(g) for g in groups} == {"acquisition", "restructuring"}
