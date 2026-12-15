@@ -7,7 +7,7 @@ BIN    := $(VENV)/bin
 PY     := $(BIN)/python
 
 .DEFAULT_GOAL := help
-.PHONY: help setup test lint format typecheck check run run-sec index review unlabel score sample-events sample-holdout review-holdout split-holdout review-development review-test review-precision precision relabel sample-passages review-passages recall filter-passages review-events recall-events compare score-model threshold annotate-dry annotate annotate-holdout study study-all collect consolidate split-dataset review-dataset review-status compare-binary compare-silver phase7 phase7-report phase7-sequence phase7-stability candidate candidate-benchmark phase9-predict phase9-estimate phase9-teacher phase9-queue phase9-review phase9-score student-errors silver-quality hybrid rubric-review-queue review-rubric teacher-review-queue review-teacher teacher-rescore quarantine collect-expansion collect-reserved silver-pool test-pool silver-label silver-audit silver-summary gold-estimate gold-run gold-score clean
+.PHONY: help setup test lint format typecheck check run run-sec index review unlabel score sample-events sample-holdout review-holdout split-holdout review-development review-test review-precision precision relabel sample-passages review-passages recall filter-passages review-events recall-events compare score-model threshold annotate-dry annotate annotate-holdout study study-all collect consolidate split-dataset review-dataset review-status compare-binary compare-silver phase7 phase7-report phase7-sequence phase7-stability candidate candidate-benchmark phase9-predict phase9-estimate phase9-teacher phase9-queue phase9-review phase9-score events events-status reactions site site-preview update student-errors silver-quality hybrid rubric-review-queue review-rubric teacher-review-queue review-teacher teacher-rescore quarantine collect-expansion collect-reserved silver-pool test-pool silver-label silver-audit silver-summary gold-estimate gold-run gold-score clean
 
 help: ## List available targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -267,6 +267,34 @@ phase9-review: ## Phase 9: review the disagreements, blind (resumable; q saves a
 
 phase9-score: ## Phase 9: scores per pool and the replacement gate [ARGS=--partial]
 	cd backend && ../$(PY) -m app.evaluation.phase9 score $(ARGS)
+
+# --- Public MVP: filings -> events.db -> static site ----------------------------
+MVP_TICKERS := AAPL MSFT NVDA AMZN GOOGL META TSLA AVGO AMD INTC QCOM JPM WFC JNJ LLY UNH XOM CVX WMT DIS
+MVP_SINCE   := 2025-01-01
+ENV_LOAD    := set -a && [ ! -f ../.env ] || . ../.env && set +a &&
+
+events: ## Detect, type and store events for downloaded filings (resumable): make events [TICKERS="AAPL"] [LIMIT=5] [DEVICE=mps]
+	cd backend && $(ENV_LOAD) ../$(PY) -m app.pipeline.run process \
+		--tickers $(or $(TICKERS),$(MVP_TICKERS)) --since $(or $(SINCE),$(MVP_SINCE)) \
+		--device $(or $(DEVICE),mps) $(if $(LIMIT),--limit $(LIMIT),) $(ARGS)
+
+events-status: ## Counts in data/events/events.db
+	cd backend && ../$(PY) -m app.pipeline.run status
+
+reactions: ## Price moves after each stored event (adjusted closes, minus SPY; fetches prices)
+	cd backend && ../$(PY) -m app.pipeline.run reactions
+
+site: ## Build the static site into data/site [REACTIONS=1 to show market moves]
+	cd backend && ../$(PY) -m app.site.build $(if $(REACTIONS),--show-reactions,)
+
+site-preview: ## Serve data/site at http://localhost:8000
+	cd data/site && ../../$(PY) -m http.server 8000
+
+update: ## Incremental refresh: new filings for the MVP companies -> events -> reactions -> site
+	cd backend && $(ENV_LOAD) ../$(PY) -m app.ingestion.collect $(or $(TICKERS),$(MVP_TICKERS)) --since $(or $(SINCE),$(MVP_SINCE))
+	$(MAKE) events TICKERS="$(or $(TICKERS),$(MVP_TICKERS))"
+	$(MAKE) reactions
+	$(MAKE) site
 
 student-errors: ## Phase 6: student vs DeepSeek errors by event type and cause (no training, no API)
 	cd backend && ../$(PY) -m app.models.student_errors $(ARGS)
