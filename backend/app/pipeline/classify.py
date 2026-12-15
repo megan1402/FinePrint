@@ -82,6 +82,11 @@ CUES: Final[dict[str, tuple[re.Pattern[str], ...]]] = {
             _I,
         ),
         re.compile(
+            r"\b(decision|intention|intends|decided) (not )?to (resign|retire|step down)\b|"
+            r"\b(resign\w*|retire\w*) (from|as) (the|his|her|its) (company|position|role|board)\b",
+            _I,
+        ),
+        re.compile(
             r"\b(not to stand for re-?election|passed away|succeeds? \w+|"
             r"appointment of|departure of|will (join|become|serve as)|"
             r"(elected|appointed|named) [^.]{0,60}\b(to the board|as a (new )?"

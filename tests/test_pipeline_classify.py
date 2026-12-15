@@ -94,3 +94,11 @@ def test_section_item_parses_8k_keys():
     assert section_item("item_5.02") == "5.02"
     assert section_item("item_5_02") == "5.02"
     assert section_item("part_ii_item_1a") is None
+
+
+def test_decision_to_resign_without_a_role_word_is_management_change():
+    text = (
+        "On January 22, 2025, Christopher D. Young informed the Company of his "
+        "decision to resign from the Company."
+    )
+    assert classify(text).event_type == "management_change"
