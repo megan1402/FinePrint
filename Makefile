@@ -290,9 +290,9 @@ site: ## Build the static site into data/site [REACTIONS=1 to show market moves]
 site-preview: ## Serve data/site at http://localhost:8000
 	cd data/site && ../../$(PY) -m http.server 8000
 
-deploy: ## Upload data/site to Cloudflare Pages (needs `npx wrangler login` once) [PROJECT=signalforge]
+deploy: ## Upload data/site to Cloudflare Pages (needs `npx wrangler@3 login` once) [PROJECT=signalforge]
 	@test -f data/site/index.html || { echo "run make site first"; exit 1; }
-	npx --yes wrangler pages deploy data/site --project-name $(or $(PROJECT),signalforge) --branch main
+	npx --yes wrangler@3 pages deploy data/site --project-name $(or $(PROJECT),signalforge) --branch main
 
 update: ## Incremental refresh: new filings for the MVP companies -> events -> reactions -> site
 	cd backend && $(ENV_LOAD) ../$(PY) -m app.ingestion.collect $(or $(TICKERS),$(MVP_TICKERS)) --since $(or $(SINCE),$(MVP_SINCE))
