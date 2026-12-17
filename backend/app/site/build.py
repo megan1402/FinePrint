@@ -21,11 +21,12 @@ import shutil
 import sqlite3
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Final
 from zoneinfo import ZoneInfo
 
+from app.ingestion import universe
 from app.pipeline import store as events_store
 
 ROOT: Final[Path] = Path(__file__).resolve().parents[3]
@@ -34,6 +35,7 @@ STATIC: Final[Path] = Path(__file__).parent / "static"
 NEW_YORK: Final[ZoneInfo] = ZoneInfo("America/New_York")
 SITE_NAME: Final[str] = "SignalForge"
 HORIZONS: Final[tuple[int, ...]] = (1, 3, 5, 20)
+FEED_DAYS: Final[int] = 30
 
 #: Display names for the launch companies (EDGAR's registered names are in
 #: capitals); any other company falls back to :func:`display_name`.
@@ -61,10 +63,15 @@ DISPLAY_NAMES: Final[dict[str, str]] = {
 }
 
 
-def display_name(ticker: str, registered: str) -> str:
-    """A readable company name: curated, else EDGAR's name in title case."""
+def display_name(
+    ticker: str, registered: str, index_names: Mapping[str, str] | None = None
+) -> str:
+    """A readable company name: curated, else the index list's, else EDGAR's
+    name in title case."""
     if ticker in DISPLAY_NAMES:
         return DISPLAY_NAMES[ticker]
+    if index_names and ticker in index_names:
+        return index_names[ticker]
     if registered.isupper():
         return " ".join(
             w if w in {"&", "INC", "LLC", "PLC"} else w.capitalize()
@@ -180,12 +187,27 @@ Read the source passage before relying on any of it. Not investment advice.
 
 
 def load(conn: sqlite3.Connection) -> dict[str, Any]:
-    companies = {
-        r["ticker"]: {**dict(r), "name": display_name(r["ticker"], r["name"])}
-        for r in conn.execute("SELECT * FROM companies")
-    }
+    index = universe.by_ticker()
+    names = {t: c.name for t, c in index.items()}
     filings = {
         r["accession_number"]: dict(r) for r in conn.execute("SELECT * FROM filings")
+    }
+    first_filed: dict[str, str] = {}
+    for f in filings.values():
+        if (
+            f["ticker"] not in first_filed
+            or f["filing_date"] < first_filed[f["ticker"]]
+        ):
+            first_filed[f["ticker"]] = f["filing_date"]
+    companies = {
+        r["ticker"]: {
+            **dict(r),
+            "name": display_name(r["ticker"], r["name"], names),
+            "sector": index[r["ticker"]].sector if r["ticker"] in index else "",
+            "core": r["ticker"] in universe.CORE,
+            "first_filed": first_filed.get(r["ticker"]),
+        }
+        for r in conn.execute("SELECT * FROM companies")
     }
     events = [
         dict(r)
@@ -222,35 +244,79 @@ def load(conn: sqlite3.Connection) -> dict[str, Any]:
 # --- Pages ---------------------------------------------------------------------------
 
 
+def feed_rows(events: Sequence[Mapping[str, Any]], data: Mapping[str, Any]) -> str:
+    rows = []
+    for e in events:
+        company = data["companies"][e["ticker"]]
+        evidence = data["passages"].get(e["evidence_passage_id"], {})
+        key = f"{e['ticker']} {company['name']}".lower()
+        rows.append(
+            f'<tr data-type="{esc(e["event_type"])}" data-sector="{esc(company["sector"])}" '
+            f'data-company="{esc(key)}">'
+            f'<td style="white-space:nowrap">{esc(day_label(e["filing_date"]))}</td>'
+            f'<td><a href="company/{esc(e["ticker"])}.html"><strong>{esc(e["ticker"])}</strong></a>'
+            f'<div class="faint">{esc(company["name"])}</div></td>'
+            f'<td><span class="badge type">{esc(TYPE_LABELS[e["event_type"]])}</span><br>'
+            f'<a href="event/{esc(e["event_id"])}.html">{esc(summary(evidence.get("text", ""), 150))}</a></td>'
+            f'<td class="hide-sm faint">{esc(company["sector"])}</td></tr>'
+        )
+    return "".join(rows)
+
+
 def index_page(data: Mapping[str, Any]) -> str:
     counts: dict[str, int] = defaultdict(int)
-    latest: dict[str, str] = {}
     for e in data["events"]:
         counts[e["ticker"]] += 1
-        latest.setdefault(e["ticker"], e["disclosed_at"])
+    cutoff = (data["as_of"] - timedelta(days=FEED_DAYS)).isoformat()
+    recent = [
+        e
+        for e in data["events"]
+        if e["filing_date"] >= cutoff and e["status"] != "possible_repeat"
+    ]
+    sectors = sorted({c["sector"] for c in data["companies"].values() if c["sector"]})
+    types = sorted({e["event_type"] for e in recent}, key=list(TYPE_LABELS).index)
+    type_options = "".join(
+        f'<option value="{esc(t)}">{esc(TYPE_LABELS[t])}</option>' for t in types
+    )
+    sector_options = "".join(
+        f'<option value="{esc(s)}">{esc(s)}</option>' for s in sectors
+    )
+    feed = (
+        f"""<table id="feed"><thead><tr><th>Filed</th><th>Company</th><th>Event</th>
+<th class="hide-sm">Sector</th></tr></thead><tbody>{feed_rows(recent, data)}</tbody></table>
+<p id="no-feed" class="empty" hidden>No events match these filters.</p>"""
+        if recent
+        else f'<p class="empty">No events in the last {FEED_DAYS} days.</p>'
+    )
     cards = []
     for ticker, company in sorted(
         data["companies"].items(), key=lambda kv: kv[1]["name"].lower()
     ):
         key = f"{ticker} {company['name']}".lower()
-        last = (
-            f"latest {day_label(latest[ticker])}"
-            if ticker in latest
-            else "no events yet"
-        )
         cards.append(
-            f'<a class="card" href="company/{esc(ticker)}.html" data-company="{esc(key)}">'
+            f'<a class="card" href="company/{esc(ticker)}.html" data-company="{esc(key)}"'
+            f"{' data-featured' if company['core'] else ' hidden'}>"
             f'<div class="ticker">{esc(ticker)}</div>'
             f'<div class="name">{esc(company["name"])}</div>'
-            f'<div class="faint">{counts[ticker]} events · {last}</div></a>'
+            f'<div class="faint">{counts[ticker]} events'
+            f"{' · full history' if company['core'] else ''}</div></a>"
         )
-    filings = len(data["filings"])
-    body = f"""<h1>Corporate events from SEC filings</h1>
+    body = f"""<h1>S&amp;P 500 corporate events</h1>
 <p class="lede">Acquisitions, leadership changes, restructurings, legal outcomes and
-guidance changes, detected in {filings:,} 8-K, 10-Q and 10-K filings since January
-2025, each linked to the passage it came from{reaction_note(data)}.</p>
-<label for="company-search" class="faint">Search companies</label><br>
-<input type="search" id="company-search" placeholder="Ticker or company name" autocomplete="off">
+guidance changes, found automatically in companies' SEC filings and linked to the
+passage each came from{reaction_note(data)}.</p>
+<h2>Last {FEED_DAYS} days</h2>
+<form class="filters" onsubmit="return false">
+<label>Company<input type="search" id="feed-search" placeholder="Ticker or name" autocomplete="off"></label>
+<label>Type<select id="feed-type"><option value="">All types</option>{type_options}</select></label>
+<label>Sector<select id="feed-sector"><option value="">All sectors</option>{sector_options}</select></label>
+<span class="faint" id="feed-count" style="padding-bottom:9px">{len(recent)} events</span>
+</form>
+{feed}
+<h2>Companies</h2>
+<p class="muted">The featured companies have every filing since January 2025; search to
+find any of the {len(data["companies"]):,} companies covered.</p>
+<input type="search" id="company-search" placeholder="Search all companies" autocomplete="off">
 <div class="grid">{"".join(cards)}</div>
 <p id="no-companies" class="empty" hidden>No company matches that search.</p>
 """
@@ -258,12 +324,21 @@ guidance changes, detected in {filings:,} 8-K, 10-Q and 10-K filings since Janua
         SITE_NAME,
         body,
         depth=0,
-        description="Corporate events detected in SEC filings, with source passages.",
+        description="Corporate events detected in S&P 500 companies' SEC filings.",
     )
 
 
 def reaction_note(data: Mapping[str, Any]) -> str:
     return " and the stock's move afterwards" if data.get("show_reactions") else ""
+
+
+def coverage_note(company: Mapping[str, Any]) -> str:
+    sector = f"{company['sector']}. " if company.get("sector") else ""
+    if company.get("core"):
+        return f"{sector}Events from its 8-K, 10-Q and 10-K filings since January 2025."
+    since = company.get("first_filed")
+    start = f" since {day_label(since)}" if since else ""
+    return f"{sector}Events from its 8-K current reports{start}."
 
 
 def company_page(ticker: str, data: Mapping[str, Any]) -> str:
@@ -319,8 +394,7 @@ def company_page(ticker: str, data: Mapping[str, Any]) -> str:
     )
     body = f"""<p class="faint"><a href="../index.html">Companies</a> / {esc(ticker)}</p>
 <h1>{esc(company["name"])} <span class="muted" style="font-weight:400">{esc(ticker)}</span></h1>
-<p class="lede">Events detected in its filings since January 2025. Each links to the
-source passage.</p>
+<p class="lede">{coverage_note(company)} Each links to the source passage.</p>
 <form class="filters" onsubmit="return false">
 <label>Type<select id="filter-type"><option value="">All types</option>{options}</select></label>
 <label>From<input type="date" id="filter-from"></label>
@@ -534,15 +608,17 @@ numbers on this site do and do not mean.</p>
 
 <h2>Pipeline</h2>
 <ol>
-<li>Every 8-K (with its press-release exhibit), 10-Q and 10-K filed since 1 January 2025
-by the companies listed is downloaded from SEC EDGAR.</li>
+<li>New filings are downloaded from SEC EDGAR twice a day: every 8-K (with its
+press-release exhibit) from the S&amp;P 500 companies, and in addition every 10-Q and
+10-K since 1 January 2025 from the twenty featured companies.</li>
 <li>Each document is split into its Items and then into paragraph-sized passages.</li>
 <li>A local model scores every passage: does it report a <em>new</em> corporate event?</li>
 <li>Passages it flags are given one of nine types by transparent rules, or "Other event".</li>
 <li>Passages describing the same event are grouped; events are stored with links to their
 source.</li>
 </ol>
-<p>Everything runs on a laptop; no AI service is called, and the site is static files.</p>
+<p>The model runs on ordinary computers (a laptop, or a scheduled job in the cloud); no
+AI service is called, and the site is static files rebuilt after each update.</p>
 
 <h2>The detection model</h2>
 <p>Three DistilBERT classifiers (66 million parameters each, fine-tuned with different random
@@ -601,8 +677,10 @@ more on rare types (guidance changes, restructurings, legal outcomes).</li>
 <li><strong>Optimistic test.</strong> Events that both the model and DeepSeek missed were never
 shown to the person labelling, so true recall is probably lower than reported.</li>
 <li><strong>Imperfect types and grouping.</strong> Both are rule-based; read the source passage.</li>
-<li><strong>Coverage.</strong> {len(data["companies"])} large US companies, filings since
-January 2025. Nothing is shown for companies or periods not processed.</li>
+<li><strong>Coverage.</strong> {len(data["companies"]):,} S&amp;P 500 companies. For most,
+only 8-K current reports, starting in December 2026; quarterly and annual reports only
+for the twenty featured companies, since January 2025. Nothing is shown for filings not
+processed.</li>
 <li><strong>Not advice.</strong> Descriptive only; nothing here is a recommendation or a
 forecast.</li>
 </ul>
@@ -611,6 +689,8 @@ forecast.</li>
 <ul>
 <li><strong>Filings</strong>: U.S. Securities and Exchange Commission, EDGAR (public data),
 retrieved under the SEC's fair-access rules.</li>
+<li><strong>Company list and sectors</strong>: S&amp;P 500 constituents and GICS sectors as
+listed by Wikipedia ("List of S&amp;P 500 companies", December 2026 snapshot).</li>
 {sources_prices}
 </ul>
 <p class="faint">Detector {esc(run.get("detector", "n/a"))} · type rules {esc(run.get("classifier", "n/a"))} ·
@@ -631,10 +711,15 @@ def not_found_page() -> str:
 
 
 def build(
-    conn: sqlite3.Connection, output: Path, *, show_reactions: bool
+    conn: sqlite3.Connection,
+    output: Path,
+    *,
+    show_reactions: bool,
+    today: date | None = None,
 ) -> dict[str, int]:
     data = load(conn)
     data["show_reactions"] = show_reactions
+    data["as_of"] = today or datetime.now(NEW_YORK).date()
     data["built_at"] = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
     if output.exists():
         shutil.rmtree(output)

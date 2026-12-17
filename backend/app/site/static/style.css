@@ -82,6 +82,7 @@ input[type="search"], select, input[type="date"] {
   padding: 8px 10px;
 }
 input[type="search"] { width: 100%; max-width: 420px; padding: 10px 12px; }
+.filters input[type="search"] { width: 220px; padding: 8px 10px; }
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));

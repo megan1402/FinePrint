@@ -154,3 +154,34 @@ def test_consecutive_passages_merge_into_one_excerpt():
     assert html.count("<mark>") == 2
     assert html.startswith('<blockquote class="passage">A … <mark>B')
     assert html.endswith("</mark> … D</blockquote>")
+
+
+def test_home_feed_shows_only_the_last_30_days(tmp_path):
+    from datetime import date
+
+    conn = seed(tmp_path)  # one event filed 2025-03-03
+    out = tmp_path / "site"
+    build(conn, out, show_reactions=False, today=date(2025, 3, 20))
+    home = (out / "index.html").read_text()
+    assert 'href="event/e1.html"' in home and 'id="feed"' in home
+    build(conn, out, show_reactions=False, today=date(2025, 5, 1))
+    home = (out / "index.html").read_text()
+    assert 'href="event/e1.html"' not in home
+    assert "No events in the last 30 days" in home
+
+
+def test_sp500_companies_get_index_names_sectors_and_coverage_notes(tmp_path):
+    conn = seed(tmp_path)
+    store.upsert_company(conn, "MMM", "0000066740", "3M CO")
+    store.upsert_company(conn, "AAPL", "0000320193", "Apple Inc.")
+    out = tmp_path / "site"
+    build(conn, out, show_reactions=False)
+    mmm = (out / "company" / "MMM.html").read_text()
+    aapl = (out / "company" / "AAPL.html").read_text()
+    home = (out / "index.html").read_text()
+    assert "<h1>3M " in mmm and "Industrials." in mmm and "8-K current reports" in mmm
+    assert "10-Q and 10-K filings since January 2025" in aapl
+    assert (
+        "data-featured" in home
+        and 'href="company/MMM.html" data-company="mmm 3m" hidden' in home
+    )
