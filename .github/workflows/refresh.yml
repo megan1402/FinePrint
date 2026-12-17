@@ -1,0 +1,101 @@
+name: Refresh site
+
+# Twice a day: fetch new SEC filings, run the frozen detector on CPU, rebuild the
+# static site and upload it to Cloudflare Pages.
+#
+# State between runs: data/events/events.db lives in a private Hugging Face
+# dataset repo (the ledger of processed filings, so each run only handles new
+# ones). The detector weights live in a private Hugging Face model repo.
+#
+# Repository secrets required:
+#   HF_TOKEN               Hugging Face token: read the model, read/write the data repo
+#   SEC_USER_AGENT         "Name contact@example.com", required by SEC fair access
+#   CLOUDFLARE_API_TOKEN   Cloudflare token with "Cloudflare Pages: Edit"
+#   CLOUDFLARE_ACCOUNT_ID  Cloudflare account id
+# Repository variables (optional): HF_MODEL_REPO, HF_DATA_REPO, PAGES_PROJECT.
+
+on:
+  schedule:
+    - cron: "0 12 * * *" # ~7-8 am New York
+    - cron: "0 23 * * *" # ~6-7 pm New York, after most after-close filings
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "Days of filings to look back"
+        default: "7"
+
+concurrency:
+  group: refresh
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  HF_MODEL_REPO: ${{ vars.HF_MODEL_REPO || 'meggu/signalforge-detector' }}
+  HF_DATA_REPO: ${{ vars.HF_DATA_REPO || 'meggu/signalforge-data' }}
+  PAGES_PROJECT: ${{ vars.PAGES_PROJECT || 'signalforge' }}
+  HF_TOKEN: ${{ secrets.HF_TOKEN }}
+  HF_HUB_DISABLE_TELEMETRY: "1"
+  TOKENIZERS_PARALLELISM: "false"
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-ml.txt
+
+      - name: Install (CPU-only torch)
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install --upgrade pip
+          .venv/bin/pip install "torch>=2.2,<2.3" --index-url https://download.pytorch.org/whl/cpu
+          .venv/bin/pip install -r backend/requirements.txt -r backend/requirements-ml.txt huggingface_hub
+
+      - name: Cache detector weights
+        uses: actions/cache@v4
+        with:
+          path: models/phase7/candidate
+          key: detector-${{ env.HF_MODEL_REPO }}-v1
+
+      - name: Download detector (if not cached)
+        run: |
+          test -f models/phase7/candidate/manifest.json || \
+            .venv/bin/hf download "$HF_MODEL_REPO" --local-dir models/phase7/candidate
+
+      - name: Download event store
+        id: state
+        run: |
+          mkdir -p data/events
+          .venv/bin/hf download "$HF_DATA_REPO" events.db --repo-type dataset --local-dir data/events
+          test -s data/events/events.db
+
+      - name: Fetch, detect, build
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+        run: make refresh DAYS="${{ github.event.inputs.days || '7' }}" DEVICE=cpu
+
+      # Save progress even if the refresh failed partway: every processed filing
+      # is committed atomically, so the store is always consistent. Never upload
+      # when the download failed, which would replace the real store.
+      - name: Save event store
+        if: always() && steps.state.outcome == 'success'
+        run: |
+          .venv/bin/hf upload "$HF_DATA_REPO" data/events/events.db events.db \
+            --repo-type dataset --commit-message "Refresh ${{ github.run_id }}"
+
+      - name: Deploy to Cloudflare Pages
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@3 pages deploy data/site --project-name "$PAGES_PROJECT" --branch main
