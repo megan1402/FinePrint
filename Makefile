@@ -7,7 +7,7 @@ BIN    := $(VENV)/bin
 PY     := $(BIN)/python
 
 .DEFAULT_GOAL := help
-.PHONY: help setup test lint format typecheck check run run-sec index review unlabel score sample-events sample-holdout review-holdout split-holdout review-development review-test review-precision precision relabel sample-passages review-passages recall filter-passages review-events recall-events compare score-model threshold annotate-dry annotate annotate-holdout study study-all collect consolidate split-dataset review-dataset review-status compare-binary compare-silver phase7 phase7-report phase7-sequence phase7-stability candidate candidate-benchmark phase9-predict phase9-estimate phase9-teacher phase9-queue phase9-review phase9-score events events-status reactions site site-preview update deploy student-errors silver-quality hybrid rubric-review-queue review-rubric teacher-review-queue review-teacher teacher-rescore quarantine collect-expansion collect-reserved silver-pool test-pool silver-label silver-audit silver-summary gold-estimate gold-run gold-score clean
+.PHONY: help setup test lint format typecheck check run run-sec index review unlabel score sample-events sample-holdout review-holdout split-holdout review-development review-test review-precision precision relabel sample-passages review-passages recall filter-passages review-events recall-events compare score-model threshold annotate-dry annotate annotate-holdout study study-all collect consolidate split-dataset review-dataset review-status compare-binary compare-silver phase7 phase7-report phase7-sequence phase7-stability candidate candidate-benchmark phase9-predict phase9-estimate phase9-teacher phase9-queue phase9-review phase9-score events events-status reactions site site-preview update deploy refresh student-errors silver-quality hybrid rubric-review-queue review-rubric teacher-review-queue review-teacher teacher-rescore quarantine collect-expansion collect-reserved silver-pool test-pool silver-label silver-audit silver-summary gold-estimate gold-run gold-score clean
 
 help: ## List available targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -289,6 +289,17 @@ site: ## Build the static site into data/site [REACTIONS=1 to show market moves]
 
 site-preview: ## Serve data/site at http://localhost:8000
 	cd data/site && ../../$(PY) -m http.server 8000
+
+DAYS        ?= 7
+RECENT       = $(shell $(PY) -c "import datetime as d; print(d.date.today() - d.timedelta(days=$(DAYS)))")
+BROAD        = $$(../$(PY) -m app.ingestion.universe broad)
+
+refresh: ## Fetch and process the last DAYS days (default 7): S&P 500 8-Ks + all forms for the featured 20, then build the site
+	cd backend && $(ENV_LOAD) ../$(PY) -m app.ingestion.collect $(BROAD) --forms 8-K --since $(RECENT)
+	cd backend && $(ENV_LOAD) ../$(PY) -m app.ingestion.collect $(MVP_TICKERS) --since $(RECENT)
+	cd backend && $(ENV_LOAD) ../$(PY) -m app.pipeline.run process --tickers $(MVP_TICKERS) --since $(RECENT) --device $(or $(DEVICE),cpu)
+	cd backend && $(ENV_LOAD) ../$(PY) -m app.pipeline.run process --tickers $(BROAD) --forms 8-K --since $(RECENT) --device $(or $(DEVICE),cpu)
+	$(MAKE) site
 
 deploy: ## Upload data/site to Cloudflare Pages (needs `npx wrangler@3 login` once) [PROJECT=signalforge]
 	@test -f data/site/index.html || { echo "run make site first"; exit 1; }
