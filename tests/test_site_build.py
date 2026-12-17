@@ -185,3 +185,17 @@ def test_sp500_companies_get_index_names_sectors_and_coverage_notes(tmp_path):
         "data-featured" in home
         and 'href="company/MMM.html" data-company="mmm 3m" hidden' in home
     )
+
+
+def test_summary_drops_the_edgar_exhibit_header():
+    raw = (
+        "EX-99.1 2 a121426pressreleasev112.htm EX-99.1 (PRESS RELEASE) "
+        "a121426pressreleasev112 Globe Life Inc. Announces CEO Transition"
+    )
+    assert summary(raw) == "Globe Life Inc. Announces CEO Transition"
+    wiz = (
+        "EX-99.1 2 googexhibit99131825.htm EX-99.1 Document Exhibit 99.1 "
+        "Google Announces Agreement to Acquire Wiz"
+    )
+    assert summary(wiz) == "Google Announces Agreement to Acquire Wiz"
+    assert summary("Plain text stays.") == "Plain text stays."

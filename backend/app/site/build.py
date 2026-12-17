@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import html
 import json
+import re
 import shutil
 import sqlite3
 from collections import defaultdict
@@ -141,8 +142,17 @@ def day_label(iso: str) -> str:
     return f"{moment.day} {moment.strftime('%b %Y')}"
 
 
+#: EDGAR's exhibit header, e.g. "EX-99.1 2 a1214pr.htm EX-99.1 (PRESS RELEASE) a1214pr".
+EXHIBIT_HEADER: Final[re.Pattern[str]] = re.compile(
+    r"^EX-\d+(?:\.\d+)?\s+\d+\s+(?P<stem>\S+?)\.html?\s+(?:EX-\d+(?:\.\d+)?\s+)?"
+    r"(?:\([^)]*\)\s+)?(?:(?P=stem)\s+)?(?:Document\s+)?(?:Exhibit\s+\d+(?:\.\d+)?\s+)?",
+    re.IGNORECASE,
+)
+
+
 def summary(text: str, limit: int = 170) -> str:
     text = " ".join(text.split())
+    text = EXHIBIT_HEADER.sub("", text)
     if len(text) <= limit:
         return text
     cut = text[:limit].rsplit(" ", 1)[0]
