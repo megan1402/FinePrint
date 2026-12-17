@@ -8,3 +8,5 @@ ruff>=0.6
 mypy>=1.11
 pandas-stubs>=2.2  # real type information for pandas, used by mypy
 types-beautifulsoup4>=4.12  # type information for the HTML parser used in Phase 3
+pydantic>=2.0  # annotation schema; imported by the annotation tests
+scikit-learn>=1.4  # metrics and CV splits used by the model-comparison tests
