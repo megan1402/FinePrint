@@ -48,3 +48,4 @@ models/*
 
 # --- AI assistant context ---
 CLAUDE.md
+node_modules
