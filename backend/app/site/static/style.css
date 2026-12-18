@@ -163,3 +163,16 @@ details.sector summary {
 details.sector .grid { margin: 0; padding: 0 16px 16px; }
 h3 .faint, summary .faint { font-weight: 400; margin-left: 6px; }
 #company-search { margin-bottom: 4px; }
+details.panel {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  margin: 18px 0;
+}
+details.panel > summary {
+  cursor: pointer;
+  padding: 14px 16px;
+}
+details.panel .panel-title { font-size: 19px; font-weight: 650; }
+details.panel .panel-body { padding: 0 16px 16px; }
+details.panel .panel-body .grid { margin-top: 0; }

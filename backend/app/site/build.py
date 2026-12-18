@@ -321,10 +321,15 @@ def index_page(data: Mapping[str, Any]) -> str:
         for sector, cards in sorted(groups.items())
     )
     body = f"""<h1>S&amp;P 500 corporate events</h1>
-<p class="lede">Acquisitions, leadership changes, restructurings, legal outcomes and
-guidance changes, found automatically in companies' SEC filings and linked to the
-passage each came from{reaction_note(data)}.</p>
-<h2>Last {FEED_DAYS} days</h2>
+<p class="lede">What's happening at America's largest companies, straight from their SEC
+filings. A machine-learning model reads every new 8-K from the
+{len(data["companies"]):,} S&amp;P 500 companies twice a day and picks out acquisitions,
+leadership changes, restructurings, legal outcomes and guidance changes. Each event links
+to the passage it came from{reaction_note(data)}.</p>
+<details class="panel" id="latest">
+<summary><span class="panel-title">Last {FEED_DAYS} days</span>
+<span class="faint">{len(recent)} events</span></summary>
+<div class="panel-body">
 <form class="filters" onsubmit="return false">
 <label>Company<input type="search" id="feed-search" placeholder="Ticker or name" autocomplete="off"></label>
 <label>Type<select id="feed-type"><option value="">All types</option>{type_options}</select></label>
@@ -332,14 +337,17 @@ passage each came from{reaction_note(data)}.</p>
 <span class="faint" id="feed-count" style="padding-bottom:9px">{len(recent)} events</span>
 </form>
 {feed}
+</div>
+</details>
 <h2 id="companies">Companies</h2>
 <input type="search" id="company-search" placeholder="Search all {len(data["companies"]):,} companies" autocomplete="off">
 <p id="no-companies" class="empty" hidden>No company matches that search.</p>
-<div id="featured">
-<h3>Featured <span class="faint">every filing since January 2025</span></h3>
-<div class="grid">{featured}</div>
-</div>
-<h3>By sector <span class="faint">8-K current reports</span></h3>
+<details class="panel" id="featured" open>
+<summary><span class="panel-title">Featured</span>
+<span class="faint">every filing since January 2025</span></summary>
+<div class="panel-body"><div class="grid">{featured}</div></div>
+</details>
+<h3>By sector</h3>
 <div id="sectors">{sector_blocks}</div>
 """
     return page(
