@@ -7,22 +7,29 @@
     return Array.prototype.slice.call(document.querySelectorAll(selector));
   }
 
-  // Company directory: featured companies by default, any company on search.
+  // Company directory: featured grid plus collapsible sectors. Searching
+  // hides the featured grid and opens the sectors with a match.
   var search = document.getElementById("company-search");
   if (search) {
-    var cards = bySelector(".grid [data-company]");
+    var featured = document.getElementById("featured");
+    var groups = bySelector("[data-sector-group]");
     var none = document.getElementById("no-companies");
     search.addEventListener("input", function () {
       var query = search.value.trim().toLowerCase();
-      var shown = 0;
-      cards.forEach(function (card) {
-        var match = query
-          ? card.getAttribute("data-company").indexOf(query) !== -1 && shown < 60
-          : card.hasAttribute("data-featured");
-        card.hidden = !match;
-        if (match) shown += 1;
+      var total = 0;
+      featured.hidden = !!query;
+      groups.forEach(function (group) {
+        var shown = 0;
+        Array.prototype.forEach.call(group.querySelectorAll("[data-company]"), function (card) {
+          var match = !query || card.getAttribute("data-company").indexOf(query) !== -1;
+          card.hidden = !match;
+          if (match) shown += 1;
+        });
+        group.hidden = shown === 0;
+        group.open = !!query && shown > 0;
+        total += shown;
       });
-      if (none) none.hidden = shown !== 0;
+      none.hidden = total !== 0;
     });
   }
 

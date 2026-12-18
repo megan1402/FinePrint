@@ -177,7 +177,7 @@ def page(title: str, body: str, *, depth: int, description: str = "") -> str:
 <body>
 <header class="site"><div class="inner">
 <a class="brand" href="{up}index.html">Signal<span>Forge</span></a>
-<nav class="site"><a href="{up}index.html">Companies</a><a href="{up}about.html">Methodology</a></nav>
+<nav class="site"><a href="{up}index.html#companies">Companies</a><a href="{up}about.html">Methodology</a></nav>
 </div></header>
 <main>
 {body}
@@ -298,19 +298,28 @@ def index_page(data: Mapping[str, Any]) -> str:
         if recent
         else f'<p class="empty">No events in the last {FEED_DAYS} days.</p>'
     )
-    cards = []
-    for ticker, company in sorted(
-        data["companies"].items(), key=lambda kv: kv[1]["name"].lower()
-    ):
+
+    def card(ticker: str, company: Mapping[str, Any]) -> str:
         key = f"{ticker} {company['name']}".lower()
-        cards.append(
-            f'<a class="card" href="company/{esc(ticker)}.html" data-company="{esc(key)}"'
-            f"{' data-featured' if company['core'] else ' hidden'}>"
+        return (
+            f'<a class="card" href="company/{esc(ticker)}.html" data-company="{esc(key)}">'
             f'<div class="ticker">{esc(ticker)}</div>'
             f'<div class="name">{esc(company["name"])}</div>'
-            f'<div class="faint">{counts[ticker]} events'
+            f'<div class="faint">{counts[ticker]} event{"s" if counts[ticker] != 1 else ""}'
             f"{' · full history' if company['core'] else ''}</div></a>"
         )
+
+    by_name = sorted(data["companies"].items(), key=lambda kv: kv[1]["name"].lower())
+    featured = "".join(card(t, c) for t, c in by_name if c["core"])
+    groups: dict[str, list[str]] = defaultdict(list)
+    for t, c in by_name:
+        groups[c["sector"] or "Other"].append(card(t, c))
+    sector_blocks = "".join(
+        f'<details class="sector" data-sector-group><summary>{esc(sector)} '
+        f'<span class="faint">{len(cards)} companies</span></summary>'
+        f'<div class="grid">{"".join(cards)}</div></details>'
+        for sector, cards in sorted(groups.items())
+    )
     body = f"""<h1>S&amp;P 500 corporate events</h1>
 <p class="lede">Acquisitions, leadership changes, restructurings, legal outcomes and
 guidance changes, found automatically in companies' SEC filings and linked to the
@@ -323,12 +332,15 @@ passage each came from{reaction_note(data)}.</p>
 <span class="faint" id="feed-count" style="padding-bottom:9px">{len(recent)} events</span>
 </form>
 {feed}
-<h2>Companies</h2>
-<p class="muted">The featured companies have every filing since January 2025; search to
-find any of the {len(data["companies"]):,} companies covered.</p>
-<input type="search" id="company-search" placeholder="Search all companies" autocomplete="off">
-<div class="grid">{"".join(cards)}</div>
+<h2 id="companies">Companies</h2>
+<input type="search" id="company-search" placeholder="Search all {len(data["companies"]):,} companies" autocomplete="off">
 <p id="no-companies" class="empty" hidden>No company matches that search.</p>
+<div id="featured">
+<h3>Featured <span class="faint">every filing since January 2025</span></h3>
+<div class="grid">{featured}</div>
+</div>
+<h3>By sector <span class="faint">8-K current reports</span></h3>
+<div id="sectors">{sector_blocks}</div>
 """
     return page(
         SITE_NAME,

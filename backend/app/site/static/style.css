@@ -149,3 +149,17 @@ footer.site { border-top: 1px solid var(--line); color: var(--faint); font-size:
   .hide-sm { display: none; }
   th, td { padding: 8px; }
 }
+details.sector {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  margin: 8px 0;
+}
+details.sector summary {
+  cursor: pointer;
+  padding: 12px 16px;
+  font-weight: 600;
+}
+details.sector .grid { margin: 0; padding: 0 16px 16px; }
+h3 .faint, summary .faint { font-weight: 400; margin-left: 6px; }
+#company-search { margin-bottom: 4px; }

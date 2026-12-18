@@ -181,10 +181,10 @@ def test_sp500_companies_get_index_names_sectors_and_coverage_notes(tmp_path):
     home = (out / "index.html").read_text()
     assert "<h1>3M " in mmm and "Industrials." in mmm and "8-K current reports" in mmm
     assert "10-Q and 10-K filings since January 2025" in aapl
-    assert (
-        "data-featured" in home
-        and 'href="company/MMM.html" data-company="mmm 3m" hidden' in home
-    )
+    featured = home.split('id="featured"')[1].split('id="sectors"')[0]
+    sectors = home.split('id="sectors"')[1]
+    assert 'href="company/AAPL.html"' in featured and "MMM" not in featured
+    assert "<summary>Industrials" in sectors and 'href="company/MMM.html"' in sectors
 
 
 def test_summary_drops_the_edgar_exhibit_header():
