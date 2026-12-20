@@ -199,3 +199,12 @@ def test_summary_drops_the_edgar_exhibit_header():
     )
     assert summary(wiz) == "Google Announces Agreement to Acquire Wiz"
     assert summary("Plain text stays.") == "Plain text stays."
+
+
+def test_hidden_events_are_left_off_the_site(tmp_path):
+    conn = seed(tmp_path)
+    with conn:
+        conn.execute("UPDATE events SET status = ?", (store.HIDDEN,))
+    out = tmp_path / "site"
+    assert build(conn, out, show_reactions=False)["events"] == 0
+    assert not (out / "event" / "e1.html").exists()

@@ -23,19 +23,24 @@ Results: [`results.md`](results.md). Method: [`methodology.md`](methodology.md).
 
 ## Next
 
-### 1. Type more of the events
-**Why:** 281 of the 630 stored events (2026-12-16) are `unclassified` and appear
-as "Other event".
-**Done when:** the share is clearly lower, and type accuracy is reported on
+### 1. Measure precision on the live feed
+**Why:** the feed contains false alarms that the blind test did not show.
+**Done when:** a random sample of about 50 shown events is marked real or not,
+and `results.md` reports the share with its interval.
+
+### 2. Type more of the events
+**Why:** 143 of the 537 events shown (27%, 2026-12-20) are "Other event". Many are
+buybacks, financing or partnerships, which the nine types do not cover.
+**Done when:** the taxonomy decision is made, and type accuracy is reported on
 labelled events.
 
-### 2. Re-run the event study on model-extracted events
+### 3. Re-run the event study on model-extracted events
 **Why:** the only study so far ran on rule-detected events that were mostly not
 events, so whether filings move prices is untested.
 **Done when:** `results.md` has an entry using the same controls, including if the
 answer is "no effect".
 
-### 3. Improve recall on rare event types
+### 4. Improve recall on rare event types
 **Why:** challenge-pool recall is 0.609. Guidance, restructuring and legal events
 are the weak spots.
 **Done when:** recall improves on fresh test passages. The current test pools have

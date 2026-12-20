@@ -18,7 +18,8 @@ to refresh twice a day.
   trained from a DeepSeek teacher. On a blind test it was level with the teacher
   on typical filings and behind it on hard cases (see Results).
 - **Types and dedupes** each event with rules. Events the rules can't type are
-  shown as "Other event".
+  shown as "Other event", except in plain earnings releases, where they are mostly
+  executive commentary and are left off the site.
 - **Publishes** a static site: a 30-day event feed, sector filters and a page
   for each company.
 

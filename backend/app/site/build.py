@@ -176,7 +176,7 @@ def page(title: str, body: str, *, depth: int, description: str = "") -> str:
 </head>
 <body>
 <header class="site"><div class="inner">
-<a class="brand" href="{up}index.html">Signal<span>Forge</span></a>
+<a class="brand" href="{up}index.html">Fine <span>Print</span></a>
 <nav class="site"><a href="{up}index.html#companies">Companies</a><a href="{up}about.html">Methodology</a></nav>
 </div></header>
 <main>
@@ -222,7 +222,9 @@ def load(conn: sqlite3.Connection) -> dict[str, Any]:
     events = [
         dict(r)
         for r in conn.execute(
-            "SELECT * FROM events ORDER BY disclosed_at DESC, event_id"
+            "SELECT * FROM events WHERE status != ? "
+            "ORDER BY disclosed_at DESC, event_id",
+            (events_store.HIDDEN,),
         )
     ]
     wanted = {pid for e in events for pid in json.loads(e["passage_ids"])}
@@ -683,8 +685,12 @@ examples of most types to train one. The rules look for the phrases the definiti
 codes (for example 5.02, officer changes) are used only as a hint that raises confidence when
 the text agrees; they never assign a type on their own. When the text supports no type, or two
 equally, the event is shown as "Other event".</p>
+<p>One exception: "Other events" found in an earnings release (8-K item 2.02) are left off the
+site unless the filing also reports a deal, restructuring or officer change. They are mostly
+executives commenting on results, which the model wrongly flags. A few real events may be
+hidden with them.</p>
 <ul>{definitions}</ul>
-<p class="faint">On development passages the rules agreed with the reference type for 79% of
+<p class="faint">On development passages the first version of the rules agreed with the reference type for 79% of
 events and left 15% as "Other event"; these figures are optimistic, because the rules were
 written while looking at those passages.</p>
 
@@ -706,6 +712,9 @@ often describe again what an 8-K announced. Both stay visible.</li>
 more on rare types (guidance changes, restructurings, legal outcomes).</li>
 <li><strong>Optimistic test.</strong> Events that both the model and DeepSeek missed were never
 shown to the person labelling, so true recall is probably lower than reported.</li>
+<li><strong>False alarms.</strong> The test found none on ordinary passages, but the live feed
+does contain some, such as compensation details and product news. Precision on the live
+feed has not been measured.</li>
 <li><strong>Imperfect types and grouping.</strong> Both are rule-based; read the source passage.</li>
 <li><strong>Coverage.</strong> {len(data["companies"]):,} S&amp;P 500 companies. For most,
 only 8-K current reports, starting in December 2026; quarterly and annual reports only

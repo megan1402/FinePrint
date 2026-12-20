@@ -172,6 +172,29 @@ def group_type(members: Sequence[Flagged]) -> str:
     )
 
 
+#: 8-K items that report an event in their own right. An earnings release
+#: filed together with one of these keeps its untyped passages visible.
+EVENT_ITEMS: Final[frozenset[str]] = frozenset(
+    {"1.01", "1.02", "2.01", "2.05", "2.06", "5.02"}
+)
+
+
+def is_earnings_commentary(form: str, items: str | None, event_type: str) -> bool:
+    """Whether an untyped event is most likely commentary in an earnings release.
+
+    Results press releases (8-K Item 2.02) are full of executive quotes and
+    product news that the detector flags but that report no event in the
+    rubric. Such events are kept in the store and left off the site.
+    """
+    codes = {c.strip() for c in (items or "").split(",")}
+    return (
+        event_type == UNCLASSIFIED
+        and form.upper().startswith("8-K")
+        and "2.02" in codes
+        and not codes & EVENT_ITEMS
+    )
+
+
 @dataclass(frozen=True)
 class Prior:
     """An earlier 8-K event that a periodic-report event may repeat."""

@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from typing import Final
 
 UNCLASSIFIED: Final[str] = "unclassified"
-VERSION: Final[str] = "rules-1"
+VERSION: Final[str] = "rules-2"
 
 EVENT_TYPES: Final[tuple[str, ...]] = (
     "guidance_raise",
@@ -66,6 +66,7 @@ CUES: Final[dict[str, tuple[re.Pattern[str], ...]]] = {
         ),
     ),
     "divestiture": (
+        re.compile(r"\bdefinitive agreement to (sell|divest)\b", _I),
         re.compile(
             r"\b(sale|sold|sell|divest\w*|dispos\w+)\b[^.]{0,60}"
             r"\b(business|segment|division|unit|subsidiary|operations|stake|interest)\b",
@@ -75,6 +76,10 @@ CUES: Final[dict[str, tuple[re.Pattern[str], ...]]] = {
         re.compile(r"\bcompleted the (sale|divestiture|disposition|separation)\b", _I),
     ),
     "management_change": (
+        re.compile(
+            r"\bappointments? of [A-Z][\w.'’-]+ [A-Z][\w.'’-]+ "
+            r"(as|to lead|to serve as)\b"
+        ),
         re.compile(
             r"\b(appointed|appoints|named|elected|promoted|hired|will succeed|succeeded|"
             r"successor)\b[^.]{0,80}\b(chief|officer|president|chair\w*|director|"
@@ -102,6 +107,40 @@ CUES: Final[dict[str, tuple[re.Pattern[str], ...]]] = {
         re.compile(
             r"\b(resign\w*|retire\w*|step(ped|ping)? down|depart\w*)\b[^.]{0,80}"
             r"\b(chief|officer|president|chair\w*|director|general counsel)\b",
+            _I,
+        ),
+        # Departures worded without "resigned as <role>".
+        re.compile(
+            r"\bcease (to serve|serving)\b|"
+            r"\b(retiring|resigning|stepping down|step down) from "
+            r"(the (board|company)|his|her|their)\b|"
+            r"\b(resign|retirement|resignation) as (a|an|the|its|our)\b|"
+            r"\bplanned (retirement|resignation) of\b|"
+            r"\bsubmitted (his|her|their) resignation\b|"
+            r"\bwill be leaving the company\b",
+            _I,
+        ),
+        # "The Board of Directors of X, Inc. elected Jane Doe": the company
+        # name may hold a full stop, so the gap is bounded by length instead.
+        re.compile(
+            r"\b[Bb]oard\b.{0,160}?\b(?:appointed|elected|reinstated) "
+            r"(?:(?:Dr|Mr|Ms|Mrs)\. )?[A-Z][\w.'’-]+ "
+            r"(?:\([^)]{1,20}\) |[“\"][^”\"]{1,20}[”\"] )?"
+            r"(?!LLP\b)[A-Z][\w.'’-]*",
+            re.DOTALL,
+        ),
+        re.compile(
+            r"\b(elected|appointed)\b.{0,120}?"
+            r"\b(to [^.]{0,40}\bboard of directors|(?<!well )as (a |an )?(new )?"
+            r"(independent )?(directors?|members? of the board))\b",
+            _I | re.DOTALL,
+        ),
+        re.compile(
+            r"\bwelcome [A-Z][\w’'-]+( and [A-Z][\w’'-]+)? to [^.]{0,40}\b[Bb]oard\b"
+        ),
+        re.compile(
+            r"\bwill (transition (from that|from his|from her|his|her) role|"
+            r"assume the role of)\b",
             _I,
         ),
     ),
@@ -179,6 +218,11 @@ CUES: Final[dict[str, tuple[re.Pattern[str], ...]]] = {
         re.compile(r"\bdown from\b[^.]{0,40}\bprevious(ly)?\b", _I),
     ),
     "earnings_beat": (
+        re.compile(
+            r"\b(revenue|sales|earnings|EPS|results)\b[^.]{0,40}\bexceeding "
+            r"(the high end of )?(our|its) (guidance|outlook|guided range)\b",
+            _I,
+        ),
         re.compile(
             r"\b(exceed(ed|s)?|above|surpass(ed)?|beat)\b[^.]{0,40}"
             r"\b(the (high|top) end of )?(our|its) (guidance|outlook|"

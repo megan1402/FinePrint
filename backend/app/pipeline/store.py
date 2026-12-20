@@ -28,6 +28,9 @@ DEFAULT_EVENTS_DB: Final[Path] = ROOT / "data" / "events" / "events.db"
 #: Passages scoring at least this keep their text.
 KEEP_TEXT_SCORE: Final[float] = 0.5
 
+#: ``events.status`` of events kept in the store but left off the site.
+HIDDEN: Final[str] = "hidden"
+
 SCHEMA: Final[str] = """
 CREATE TABLE IF NOT EXISTS companies (
     ticker TEXT PRIMARY KEY, cik TEXT NOT NULL, name TEXT NOT NULL
@@ -156,6 +159,33 @@ def processed(conn: sqlite3.Connection) -> set[str]:
     }
 
 
+def _insert_events(conn: sqlite3.Connection, events: Iterable[EventRow]) -> None:
+    conn.executemany(
+        "INSERT INTO events VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+            (
+                e.event_id,
+                e.accession_number,
+                e.ticker,
+                e.form,
+                e.disclosed_at,
+                e.filing_date,
+                e.event_type,
+                e.type_confidence,
+                e.type_method,
+                json.dumps(list(e.type_hints)),
+                e.score,
+                e.evidence_passage_id,
+                json.dumps(list(e.passage_ids)),
+                json.dumps(sorted(e.identity)),
+                e.status,
+                e.related_event_id,
+            )
+            for e in events
+        ],
+    )
+
+
 def save_filing(
     conn: sqlite3.Connection,
     *,
@@ -215,30 +245,7 @@ def save_filing(
                 for d in detections
             ],
         )
-        conn.executemany(
-            "INSERT INTO events VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [
-                (
-                    e.event_id,
-                    e.accession_number,
-                    e.ticker,
-                    e.form,
-                    e.disclosed_at,
-                    e.filing_date,
-                    e.event_type,
-                    e.type_confidence,
-                    e.type_method,
-                    json.dumps(list(e.type_hints)),
-                    e.score,
-                    e.evidence_passage_id,
-                    json.dumps(list(e.passage_ids)),
-                    json.dumps(sorted(e.identity)),
-                    e.status,
-                    e.related_event_id,
-                )
-                for e in events
-            ],
-        )
+        _insert_events(conn, events)
         conn.execute(
             "INSERT INTO processed_filings VALUES (?, ?, ?, ?, ?, ?)",
             (
@@ -249,6 +256,38 @@ def save_filing(
                 len(events),
                 finished_at,
             ),
+        )
+
+
+def replace_events(
+    conn: sqlite3.Connection, accession: str, events: Sequence[EventRow]
+) -> None:
+    """Swap one filing's events, keeping its detections, atomically.
+
+    Price moves depend only on the ticker and the disclosure time, which every
+    event of a filing shares, so they carry over to the new events.
+    """
+    with conn:
+        moves = conn.execute(
+            "SELECT * FROM reactions WHERE event_id = (SELECT r.event_id FROM "
+            "reactions r JOIN events e USING (event_id) "
+            "WHERE e.accession_number = ? LIMIT 1)",
+            (accession,),
+        ).fetchall()
+        conn.execute(
+            "DELETE FROM reactions WHERE event_id IN "
+            "(SELECT event_id FROM events WHERE accession_number = ?)",
+            (accession,),
+        )
+        conn.execute("DELETE FROM events WHERE accession_number = ?", (accession,))
+        _insert_events(conn, events)
+        conn.executemany(
+            "INSERT INTO reactions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [(e.event_id, *tuple(m)[1:]) for e in events for m in moves],
+        )
+        conn.execute(
+            "UPDATE processed_filings SET events = ? WHERE accession_number = ?",
+            (len(events), accession),
         )
 
 

@@ -278,6 +278,12 @@ events: ## Detect, type and store events for downloaded filings (resumable): mak
 		--tickers $(or $(TICKERS),$(MVP_TICKERS)) --since $(or $(SINCE),$(MVP_SINCE)) \
 		--device $(or $(DEVICE),mps) $(if $(LIMIT),--limit $(LIMIT),) $(ARGS)
 
+events-retype: ## Re-type stored events with the current rules (no model, no network)
+	cd backend && ../$(PY) -m app.pipeline.run retype
+
+events-hidden: ## List the events left off the site, for review
+	@cd backend && ../$(PY) -m app.pipeline.run hidden
+
 events-status: ## Counts in data/events/events.db
 	cd backend && ../$(PY) -m app.pipeline.run status
 

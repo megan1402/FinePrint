@@ -102,3 +102,70 @@ def test_decision_to_resign_without_a_role_word_is_management_change():
         "decision to resign from the Company."
     )
     assert classify(text).event_type == "management_change"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Mr. Hensel decided that he will be stepping down from his role effective "
+        "December 31, 2026.",
+        "It was agreed that Mukesh Kumar would cease serving in such position.",
+        "Ms. McCormick notified Meta that she will resign as a member of the Board.",
+        "The Board approved the planned retirement of Trevor F. Lauer.",
+        "He submitted his resignation from all of his positions with the Company.",
+        "The Board of Directors of Amazon.com, Inc. elected Kevin R. Mandia as a "
+        "director of the Company.",
+        "The Board elected Dr. Jeremy (Zico) Kolter, Professor, to the Board.",
+        "The Board of Directors of NVIDIA Corporation reinstated Jen-Hsun Huang.",
+        "Patrick Collison has been elected to the company’s board of directors.",
+        "“We are delighted to welcome KC to AMD’s Board of Directors,” said Dr. Su.",
+        "Jennifer Biry will assume the role of Chief Financial Officer.",
+    ],
+)
+def test_executive_and_board_changes_seen_in_the_live_feed(text):
+    assert classify(text).event_type == "management_change"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The Committee approved equity awards for the Chief Executive Officer.",
+        "The Board appointed PricewaterhouseCoopers LLP for fiscal 2027.",
+        "The Board elected to delay the grant of the performance option.",
+        "“We delivered a strong quarter,” said Tim Cook, Apple’s CEO.",
+        "Patrick Conway has served as Chief Executive Officer of Optum since 2025.",
+        "Fubo will have a majority appointed by Disney, as well as independent "
+        "directors.",
+    ],
+)
+def test_pay_auditors_quotes_and_biographies_are_not_management_changes(text):
+    assert classify(text).event_type != "management_change"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "AMD announced that it has entered into a definitive agreement to sell "
+            "ZT Systems’ manufacturing business to Sanmina for $3 billion.",
+            "divestiture",
+        ),
+        (
+            "Intel strengthened its leadership team with the appointments of Cindy "
+            "Stoddard as senior vice president and chief information officer.",
+            "management_change",
+        ),
+        (
+            "Intel strengthened its leadership team with the appointments of Alex "
+            "Katouzian to lead the Client Computing Group.",
+            "management_change",
+        ),
+        (
+            "“We delivered a record quarter with revenue exceeding the high end of "
+            "our guidance,” said Dr. Lisa Su.",
+            "earnings_beat",
+        ),
+    ],
+)
+def test_real_events_inside_earnings_releases_get_a_type(text, expected):
+    assert classify(text).event_type == expected

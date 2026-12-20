@@ -120,14 +120,21 @@ def _day(value: str) -> date:
 
 
 def link_repeats(conn: sqlite3.Connection) -> int:
-    """Mark periodic-report events that may repeat an earlier 8-K event."""
+    """Set every event's status: hidden earnings commentary, or a
+    periodic-report event that may repeat an earlier 8-K event."""
     rows = conn.execute(
-        "SELECT event_id, ticker, form, event_type, disclosed_at, identity "
-        "FROM events ORDER BY disclosed_at"
+        "SELECT e.event_id, e.ticker, e.form, e.event_type, e.disclosed_at, "
+        "e.identity, f.items FROM events e JOIN filings f USING (accession_number) "
+        "ORDER BY e.disclosed_at"
     ).fetchall()
+    hidden = {
+        r["event_id"]
+        for r in rows
+        if dedup.is_earnings_commentary(r["form"], r["items"], r["event_type"])
+    }
     priors: dict[str, list[dedup.Prior]] = {}
     for r in rows:
-        if r["form"].upper().startswith("8-K"):
+        if r["form"].upper().startswith("8-K") and r["event_id"] not in hidden:
             priors.setdefault(r["ticker"], []).append(
                 dedup.Prior(
                     event_id=r["event_id"],
@@ -138,6 +145,9 @@ def link_repeats(conn: sqlite3.Connection) -> int:
             )
     updates: list[tuple[str, str | None, str]] = []
     for r in rows:
+        if r["event_id"] in hidden:
+            updates.append((events_store.HIDDEN, None, r["event_id"]))
+            continue
         day = _day(r["disclosed_at"])
         related = dedup.possible_repeat(
             r["form"],
@@ -335,6 +345,97 @@ def print_status(conn: sqlite3.Connection) -> None:
         print(f"  {row['event_type']:22} {row['n']}")
 
 
+def retype(conn: sqlite3.Connection) -> int:
+    """Re-type and regroup stored events with the current rules.
+
+    Uses the flagged passages already stored; neither the detector nor EDGAR
+    is needed. Returns the number of filings whose events changed.
+    """
+    names = {r["ticker"]: r["name"] for r in conn.execute("SELECT * FROM companies")}
+    changed = 0
+    for record in conn.execute("SELECT * FROM filings").fetchall():
+        filing = Filing.from_row(dict(record), record["ticker"])
+        rows = conn.execute(
+            "SELECT * FROM detections WHERE accession_number = ? AND decision = 1 "
+            "ORDER BY rowid",
+            (filing.accession_number,),
+        ).fetchall()
+        if not rows:
+            continue
+        events = build_events(
+            filing,
+            [
+                FilingPassage(
+                    r["passage_id"],
+                    filing.accession_number,
+                    r["document"],
+                    r["section_key"],
+                    r["position"],
+                    r["text"],
+                    r["context"],
+                )
+                for r in rows
+            ],
+            [
+                Detection(
+                    r["passage_id"], r["score"], r["decision"], bool(r["rule_fired"])
+                )
+                for r in rows
+            ],
+            issuer_words(names.get(filing.ticker, filing.ticker), filing.ticker),
+        )
+        before = {
+            (r["event_id"], r["passage_ids"])
+            for r in conn.execute(
+                "SELECT event_id, passage_ids FROM events WHERE accession_number = ?",
+                (filing.accession_number,),
+            )
+        }
+        after = {(e.event_id, json.dumps(list(e.passage_ids))) for e in events}
+        events_store.replace_events(conn, filing.accession_number, events)
+        changed += before != after
+    return changed
+
+
+def command_retype(args: argparse.Namespace) -> None:
+    conn = events_store.connect(args.db)
+    last = conn.execute(
+        "SELECT detector FROM runs WHERE finished_at IS NOT NULL "
+        "ORDER BY finished_at DESC LIMIT 1"
+    ).fetchone()
+    if last is None:
+        print("no finished run to re-type")
+        return
+    run_id = f"{_now()}-retype"
+    events_store.start_run(
+        conn,
+        run_id,
+        _now(),
+        detector=last["detector"],
+        classifier=classify.VERSION,
+        params={"command": "retype", "git_commit": _git_commit()},
+    )
+    print(f"{retype(conn)} filing(s) changed with {classify.VERSION}")
+    link_repeats(conn)
+    events_store.finish_run(conn, run_id, _now())
+    print_status(conn)
+
+
+def command_hidden(args: argparse.Namespace) -> None:
+    """Every hidden event with its passage, as Markdown, for a quick skim."""
+    conn = events_store.connect(args.db)
+    rows = conn.execute(
+        "SELECT e.ticker, e.filing_date, e.score, d.text FROM events e "
+        "JOIN detections d ON d.passage_id = e.evidence_passage_id "
+        "WHERE e.status = ? ORDER BY e.ticker, e.filing_date",
+        (events_store.HIDDEN,),
+    ).fetchall()
+    print(f"# Hidden earnings commentary ({len(rows)})\n")
+    for r in rows:
+        text = " ".join(r["text"].split())
+        print(f"- **{r['ticker']}** {r['filing_date']} ({r['score']:.2f}): {text}")
+
+
 def command_reactions(args: argparse.Namespace) -> None:
     """Price moves after every stored event (adjusted closes, minus SPY)."""
     from app.quant import reactions
@@ -387,6 +488,8 @@ def main() -> None:
     process.add_argument("--device", default="cpu")
     process.add_argument("--detector", type=Path, default=DEFAULT_DETECTOR)
     commands.add_parser("reactions", help="price moves after each event")
+    commands.add_parser("retype", help="re-type stored events; no model needed")
+    commands.add_parser("hidden", help="list events left off the site")
     commands.add_parser("status", help="counts so far")
     commands.add_parser("version", help="the frozen detector's version string")
     args = parser.parse_args()
@@ -394,6 +497,10 @@ def main() -> None:
         command_process(args)
     elif args.command == "reactions":
         command_reactions(args)
+    elif args.command == "retype":
+        command_retype(args)
+    elif args.command == "hidden":
+        command_hidden(args)
     elif args.command == "status":
         print_status(events_store.connect(args.db))
     else:

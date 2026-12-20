@@ -356,7 +356,11 @@ both answers.
 
 - **Whether filing events predict returns.** The only event study (entry 3) ran
   on rule-detected events that were mostly not events.
-- **Event typing on the blind test.** Types come from rules, and 281 of the 630
-  stored events (2026-12-16) are `unclassified`.
+- **Precision on the live feed.** The blind test found no false alarms on its
+  representative pool, but the feed contains some: a read of 60 untyped events
+  (2026-12-20) found many that were executive quotes or product news. 103 untyped
+  events from plain earnings releases are now hidden, not deleted.
+- **Event typing on the blind test.** Types come from rules. With rules-2, 143 of
+  the 537 events shown on the site (27%) are `unclassified`; before, 281 of 630.
 - **Recall against a full hand-labelled test set.**
 - **Small caps, ADRs and delisted companies.**
