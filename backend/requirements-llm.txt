@@ -1,4 +1,4 @@
-# SignalForge — optional LLM extras (Phase 1 annotation).
+# Fine Print — optional LLM extras (Phase 1 annotation).
 #
 # Deliberately NOT installed by `make setup` or CI: the annotation pipeline is
 # tested with an injected transport, so no API key or SDK is needed to run the

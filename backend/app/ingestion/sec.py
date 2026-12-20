@@ -119,7 +119,7 @@ def _headers() -> dict[str, str]:
     """Build request headers, including the SEC-required User-Agent."""
     user_agent = os.environ.get(
         "SEC_USER_AGENT",
-        "SignalForge/0.1 (educational project; set SEC_USER_AGENT to your email)",
+        "FinePrint/0.1 (educational project; set SEC_USER_AGENT to your email)",
     )
     return {"User-Agent": user_agent, "Accept-Encoding": "gzip, deflate"}
 

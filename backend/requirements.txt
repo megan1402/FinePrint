@@ -1,4 +1,4 @@
-# SignalForge — runtime dependencies.
+# Fine Print — runtime dependencies.
 #
 # Only libraries the application itself imports. Development tooling (linters,
 # type checkers, pytest) lives in requirements-dev.txt. Later phases (Hugging

@@ -1,4 +1,4 @@
-# SignalForge — developer entry points.
+# Fine Print — developer entry points.
 # Run `make` (or `make help`) to list every target.
 
 PYTHON := python3

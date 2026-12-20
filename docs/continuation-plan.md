@@ -1,7 +1,8 @@
-# SignalForge continuation plan: ship the MVP first
+# Fine Print continuation plan: ship the MVP first
 
-Revised 2026-12-16 (replaces the same-day research-first draft). **Status:
-proposal, awaiting approval; nothing below is implemented.** Figures come
+Revised 2026-12-16 (replaces the same-day research-first draft). **Status: the
+pipeline, site and scheduled refresh have since been built; this is kept as the
+original plan.** For the current state see [`roadmap.md`](roadmap.md). Figures come
 from the repository unless marked *[estimate]*; hosting facts are from
 provider documentation read 2026-12-16 (sources in §10).
 
@@ -406,4 +407,4 @@ At about 5–6 working days plus one overnight run, the MVP can be live before
 any of the deferred research resumes. Backfilling more companies then
 proceeds in the background with `make update`.
 
-**Awaiting approval of D1–D8 before implementation.**
+**D1–D8 were awaiting approval when this plan was written.**

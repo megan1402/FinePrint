@@ -1,4 +1,4 @@
-# SignalForge — development dependencies.
+# Fine Print — development dependencies.
 #
 # Install together with the runtime requirements:
 #   pip install -r backend/requirements.txt -r backend/requirements-dev.txt

@@ -34,7 +34,7 @@ ROOT: Final[Path] = Path(__file__).resolve().parents[3]
 DEFAULT_OUTPUT: Final[Path] = ROOT / "data" / "site"
 STATIC: Final[Path] = Path(__file__).parent / "static"
 NEW_YORK: Final[ZoneInfo] = ZoneInfo("America/New_York")
-SITE_NAME: Final[str] = "SignalForge"
+SITE_NAME: Final[str] = "Fine Print"
 HORIZONS: Final[tuple[int, ...]] = (1, 3, 5, 20)
 FEED_DAYS: Final[int] = 30
 
@@ -727,7 +727,7 @@ listed by Wikipedia ("List of S&amp;P 500 companies", December 2026 snapshot).</
 last processing run {esc(run.get("finished_at", "n/a"))} · site built {esc(data["built_at"])}.</p>
 </div>"""
     return page(
-        "Methodology", body, depth=0, description="How SignalForge detects events."
+        "Methodology", body, depth=0, description="How Fine Print detects events."
     )
 
 

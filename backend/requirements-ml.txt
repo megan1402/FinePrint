@@ -1,4 +1,4 @@
-# SignalForge — optional ML extras (Phase 3c).
+# Fine Print — optional ML extras (Phase 3c).
 #
 # Deliberately NOT installed by `make setup` or CI: these are large downloads and
 # the test suite must stay offline and fast. Install them only to run the model

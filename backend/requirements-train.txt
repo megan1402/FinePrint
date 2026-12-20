@@ -1,4 +1,4 @@
-# SignalForge — optional training extras (Hugging Face roadmap, Phase 2+).
+# Fine Print — optional training extras (Hugging Face roadmap, Phase 2+).
 #
 # Deliberately NOT installed by `make setup` or CI: torch is ~2 GB and the
 # test suite must stay offline and fast. Install only to train or run a

@@ -3,20 +3,29 @@
 Every measurement in the project, in the order it was made. Each entry states
 what was measured, what it showed, and what it does **not** show.
 
-The short version: **the LLM extractor now works well enough to run the event
-study on.** Precision is 0.967 on development and 0.789 on the held-out test
-partition, with recall 1.000 on both. The event study itself has not yet been
-re-run on LLM output.
+The short version: **a local DistilBERT ensemble is now the extractor.** On a
+blind test it was level with its DeepSeek teacher on typical filings (F1 0.880
+against 0.833, a difference of one event) and behind it on hard cases (0.757
+against 0.884). It misses the 0.90 recall target. The event study has not been
+re-run on model-extracted events.
 
 | # | Measurement | Result |
 |---|---|---|
 | 1 | Rule detector, precision | 0.055 |
 | 2 | Rule detector, recall | 0.000 |
-| 3 | Event study, 41 issuers | no abnormal returns |
+| 3 | Event study, 41 issuers | no abnormal returns (on rule-detected events) |
 | 4 | Zero-shot NLI | precision 0.156, recall 0.500 |
 | 5 | DeepSeek LLM, old dev set | precision 0.153, recall 0.917 |
 | 6 | DeepSeek LLM, dev partition (corrected labels) | precision 0.967, recall 1.000 |
-| 7 | **DeepSeek LLM, test partition** | **precision 0.789, recall 1.000** |
+| 7 | DeepSeek LLM, first test partition | precision 0.789, recall 1.000 |
+| 8 | First fine-tuned classifiers (gold only) | best F1 0.659 (TF-IDF); DistilBERT 0.617 |
+| 9 | DistilBERT as a filter in front of DeepSeek | 22% fewer calls; not adopted |
+| 10 | Students trained on gold + silver | DistilBERT F1 0.612, DeepSeek-flash 0.684 |
+| 11 | Final ensemble, cross-validated | F1 0.773, DeepSeek-flash 0.734 |
+| 12 | **Final ensemble, blind test** | **F1 0.880 representative, 0.757 challenge** |
+
+Entries 5–7 and 8–12 use different passages and, in part, different DeepSeek
+models and prompts. Compare systems within an entry, not across entries.
 
 ---
 
@@ -215,36 +224,139 @@ test partition is 70 snippets; the interval on precision is 0.567 – 0.915.
 
 ---
 
+## 8. First fine-tuned classifiers — best F1 0.659
+
+**Measured:** event or no event, 5-fold cross-validation on 297 hand-labelled
+passages (48 events), threshold 0.5.
+
+| model | precision | recall | F1 | ROC AUC |
+|---|---|---|---|---|
+| TF-IDF + logistic regression | 0.757 | 0.583 | **0.659** | 0.863 |
+| DistilBERT | 0.559 | 0.688 | 0.617 | 0.892 |
+| FinBERT | 0.556 | 0.625 | 0.588 | 0.873 |
+
+The target was F1 ≥ 0.90, so this failed. 48 events is too few to train on.
+
+**Does not show:** a ranking of the models. The differences are smaller than the
+variation between folds. Details: [`binary-comparison.md`](binary-comparison.md).
+
+---
+
+## 9. DistilBERT as a filter for DeepSeek — not adopted
+
+**Measured:** offline simulation on 120 passages (33 events).
+
+| configuration | LLM calls | precision | recall |
+|---|---|---|---|
+| DeepSeek only | 120 | 0.825 | 1.000 |
+| DistilBERT (0.05) → DeepSeek | 93 (−22%) | 0.868 | 1.000 |
+| DistilBERT (0.15) → DeepSeek | 39 (−68%) | 0.903 | 0.848 |
+
+The safe setting saves little; the cheaper one loses 5 of 33 events. Details:
+[`hybrid-extraction.md`](hybrid-extraction.md).
+
+---
+
+## 10. Students trained on gold + silver — F1 0.612
+
+**Measured:** DeepSeek-flash labelled 1,000 more passages ("silver"). Students
+were scored on 269 hand-labelled passages (36 events), 4 issuer-grouped folds,
+one seed.
+
+| model | gold only F1 | silver only F1 | gold + silver F1 |
+|---|---|---|---|
+| TF-IDF | 0.605 | 0.462 | 0.581 |
+| DistilBERT | 0.543 | 0.549 | **0.612** |
+| FinBERT | 0.533 | 0.582 | 0.600 |
+
+DeepSeek-flash scored 0.684 on the same passages.
+
+- Adding silver improved DistilBERT by 0.068 F1 [+0.007, +0.135]. It did not
+  help TF-IDF.
+- **Silver quality:** a second model, DeepSeek-v4-pro, agreed on 172 of 189
+  audited labels (0.91 [0.86, 0.94]).
+
+**Why it trailed:** 9 of DistilBERT's 23 false positives described events dated
+entirely before the period the filing covers. The rubric calls these `none`, and
+the model did not see the filing's period.
+
+---
+
+## 11. Final ensemble, cross-validated — F1 0.773
+
+**Measured:** the same 269 passages and folds, after four approved label
+corrections.
+
+| system | precision | recall | F1 |
+|---|---|---|---|
+| **Ensemble: 3 seeds, silver then gold, date rule** | 0.744 | 0.806 | **0.773** |
+| Ensemble: 3 seeds, gold + silver together, date rule | 0.600 | 0.833 | 0.698 |
+| DeepSeek-flash | 0.674 | 0.806 | 0.734 |
+
+- **The date rule was the one robust gain.** If every date in a passage precedes
+  the covered period, the answer is `none`. On the original labels it raised F1
+  from 0.612 to 0.684 (+0.072 [+0.026, +0.136]) with recall unchanged.
+- **Feeding the model the dates did not work.** Adding filing dates to the input
+  left its decisions unchanged when the dates were altered.
+- **Seeds matter more than most experiments.** One configuration scored
+  0.637–0.763 across three seeds, so single-run differences mean little. That is
+  why the final model averages three seeds.
+
+**Does not show:** independent performance. The date rule and the final
+configuration were chosen using these passages. The chosen training order also
+missed its pre-registered bar (+0.032 mean F1, against a required 0.067). It was
+adopted because it costs the same to run and its ensemble scored higher.
+
+---
+
+## 12. Final ensemble, blind test — F1 0.880 and 0.757
+
+**Measured:** the frozen ensemble and DeepSeek-flash on 432 passages from 12
+issuers reserved from all training. The pools are reported separately.
+
+| pool | system | events | precision [95% CI] | recall [95% CI] | F1 |
+|---|---|---|---|---|---|
+| representative (300) | **ensemble** | 14 | 1.000 [0.74, 1.00] | 0.786 [0.52, 0.92] | **0.880** |
+| representative (300) | DeepSeek-flash | 14 | 1.000 [0.72, 1.00] | 0.714 [0.45, 0.88] | 0.833 |
+| challenge (132) | ensemble | 23 | 1.000 [0.78, 1.00] | 0.609 [0.41, 0.78] | 0.757 |
+| challenge (132) | **DeepSeek-flash** | 23 | 0.950 [0.76, 0.99] | 0.826 [0.63, 0.93] | **0.884** |
+
+**The replacement gate failed.** It required F1 within 0.05 of DeepSeek-flash
+(met) and recall ≥ 0.90 (not met) on the representative pool. DeepSeek-flash
+misses the recall bar too. The ensemble was deployed with this limitation
+accepted.
+
+**Where it fails:** on the challenge pool it misses rarer kinds of event that
+DeepSeek-flash catches: guidance changes, restructuring, acquisitions and legal.
+
+**How it was labelled:** where the two systems agreed, their answer was taken as
+correct. The 39 passages where they disagreed were labelled by hand, blind to
+both answers.
+
+**Does not show:**
+- **True recall.** Events both systems missed were never seen, so recall is
+  optimistic for both. The comparison between them is more reliable.
+- **That the ensemble beats DeepSeek.** The representative lead is 11 events
+  found against 10.
+- **Event type accuracy.** The test covers event or no event only.
+
+---
+
 ## What the results mean together
 
-| approach | precision | recall | verdict |
-|---|---|---|---|
-| Rule baseline | 0.055 | 0.000 | does not detect |
-| Zero-shot NLI | 0.156 | 0.500 | fires on everything |
-| DeepSeek, old dev set | 0.153 | 0.917 | finds events, over-fires 6× |
-| DeepSeek, dev partition | 0.967 | 1.000 | near-exact |
-| **DeepSeek, test partition** | **0.789** | **1.000** | **usable** |
-
-**Extraction is no longer the bottleneck.** On the held-out test partition the
-LLM finds every real event (recall 1.000) and over-fires only on undated
-restructuring expense lines (precision 0.789). That is good enough to run the
-event study on.
-
-**The earlier 0.767 / 0.852 figure was an artefact of mislabelled data.** Every
-disagreement on the development partition traced to a label that contradicted
-the rubric and the filing text. Correcting the labels moved precision from 0.767
-to 0.967 without touching the model or the prompt.
-
-**The remaining weakness is narrow.** All four test-partition errors are
-`restructuring` false positives on undated expense lines. Fixing that is a
-prompt change, not a data change.
+- **Rules and zero-shot models do not work here.** Precision was 0.055 and 0.156.
+- **A small local model can come close to its LLM teacher on ordinary filings**,
+  with no API cost per passage. It is not a full replacement: it is weaker on
+  rare event types.
+- **Labels and task definition mattered more than architecture.** Corrected
+  labels, silver data and the date rule moved the score. FinBERT's financial
+  pre-training gave no measurable benefit over DistilBERT.
 
 ## What has not been measured
 
-- **Whether the event study finds anything with real events.** The extractor is
-  now good enough; the study has not been re-run on its output.
-- **Whether real filing events predict returns.** Blocked on the above.
-- **Whether the result holds on a wider corpus.** 150 snippets from 30
-  large-cap issuers. No small caps, ADRs or delistings.
-- **Whether the restructuring false positives can be removed.** Four errors on
-  the test partition, all the same shape.
+- **Whether filing events predict returns.** The only event study (entry 3) ran
+  on rule-detected events that were mostly not events.
+- **Event typing on the blind test.** Types come from rules, and 281 of the 630
+  stored events (2026-12-16) are `unclassified`.
+- **Recall against a full hand-labelled test set.**
+- **Small caps, ADRs and delisted companies.**

@@ -1,4 +1,4 @@
-# Tool configuration for SignalForge.
+# Tool configuration for Fine Print.
 #
 # Configuration only: the project is a plain package (`backend/app`) that is
 # run in place rather than installed, so there is deliberately no `[project]`

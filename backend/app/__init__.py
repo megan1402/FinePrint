@@ -1,4 +1,4 @@
-"""SignalForge backend application package.
+"""Fine Print backend application package.
 
 Sub-packages:
 
