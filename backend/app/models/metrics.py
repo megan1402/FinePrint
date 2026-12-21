@@ -24,10 +24,7 @@ from typing import Final
 import numpy as np
 from sklearn.metrics import (
     average_precision_score,
-    confusion_matrix,
     f1_score,
-    precision_score,
-    recall_score,
     roc_auc_score,
 )
 
@@ -228,52 +225,6 @@ def best_threshold(
     return max(results, key=lambda result: (getattr(result, metric), result.threshold))
 
 
-def confusion(
-    labels: Sequence[int], probabilities: Sequence[float], *, threshold: float = 0.5
-) -> np.ndarray:
-    """The 2×2 confusion matrix, rows true, columns predicted."""
-    y_true = np.asarray(labels, dtype=int)
-    y_pred = (np.asarray(probabilities, dtype=float) >= threshold).astype(int)
-    return confusion_matrix(y_true, y_pred, labels=[NON_EVENT, EVENT])
-
-
-@dataclass(frozen=True)
-class FoldSummary:
-    """Mean and spread of one metric across folds."""
-
-    metric: str
-    mean: float
-    std: float
-    values: tuple[float, ...]
-
-    def format(self) -> str:
-        """``0.812 ± 0.061``."""
-        return f"{self.mean:.3f} ± {self.std:.3f}"
-
-
-def summarise_folds(
-    results: Sequence[BinaryMetrics],
-    *,
-    metric: str = "f1",
-) -> FoldSummary:
-    """Aggregate one metric across folds.
-
-    The standard deviation is the sample standard deviation (``ddof=1``) when
-    there are at least two folds, and ``0.0`` otherwise.
-    """
-    values = tuple(float(getattr(result, metric)) for result in results)
-    if not values:
-        raise ValueError("No fold results to summarise.")
-    array = np.asarray(values)
-    std = float(array.std(ddof=1)) if array.size > 1 else 0.0
-    return FoldSummary(
-        metric=metric,
-        mean=float(array.mean()),
-        std=std,
-        values=values,
-    )
-
-
 def macro_f1(
     labels: Sequence[int], probabilities: Sequence[float], *, threshold: float = 0.5
 ) -> float:
@@ -285,21 +236,3 @@ def macro_f1(
     y_true = np.asarray(labels, dtype=int)
     y_pred = (np.asarray(probabilities, dtype=float) >= threshold).astype(int)
     return float(f1_score(y_true, y_pred, average="macro", zero_division=0))
-
-
-def event_precision(
-    labels: Sequence[int], probabilities: Sequence[float], *, threshold: float = 0.5
-) -> float:
-    """Precision on the event class."""
-    y_true = np.asarray(labels, dtype=int)
-    y_pred = (np.asarray(probabilities, dtype=float) >= threshold).astype(int)
-    return float(precision_score(y_true, y_pred, pos_label=EVENT, zero_division=0))
-
-
-def event_recall(
-    labels: Sequence[int], probabilities: Sequence[float], *, threshold: float = 0.5
-) -> float:
-    """Recall on the event class."""
-    y_true = np.asarray(labels, dtype=int)
-    y_pred = (np.asarray(probabilities, dtype=float) >= threshold).astype(int)
-    return float(recall_score(y_true, y_pred, pos_label=EVENT, zero_division=0))

@@ -31,8 +31,9 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Final
 
-from app.evaluation.gold import NONE_LABEL, SKIP_LABEL
+from app.evaluation.gold import NONE_LABEL, SKIP_LABEL, is_event
 from app.evaluation.precision import wilson_interval
+from app.jsonl import read_jsonl
 
 ROOT: Final[Path] = Path(__file__).resolve().parents[3]
 LABELS: Final[Path] = ROOT / "data" / "silver" / "labels"
@@ -42,27 +43,15 @@ DEFAULT_SECOND: Final[Path] = LABELS / "deepseek-v4-pro_2026-12-10.1.jsonl"
 DEFAULT_AUDIT: Final[Path] = LABELS / "audit_ids_v1.json"
 
 
-def _jsonl(path: Path) -> list[dict[str, Any]]:
-    return [
-        json.loads(line)
-        for line in path.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
-
-
-def _is_event(label: str) -> bool:
-    return label not in (NONE_LABEL, SKIP_LABEL)
-
-
 def direction(first: str, second: str) -> str:
     """How the first teacher's label differs from the second's."""
     if first == second:
         return "agree"
     if SKIP_LABEL in (first, second):
         return "skip"
-    if _is_event(first) and not _is_event(second):
+    if is_event(first) and not is_event(second):
         return "first_over_calls"
-    if not _is_event(first) and _is_event(second):
+    if not is_event(first) and is_event(second):
         return "first_misses"
     return "class_confusion"
 
@@ -100,7 +89,7 @@ def noise_estimate(
     """
     random_ids = [p for p, why in reasons.items() if why == "random" and p in second]
     none_random = [p for p in random_ids if first[p] == NONE_LABEL]
-    missed = [p for p in none_random if _is_event(second[p])]
+    missed = [p for p in none_random if is_event(second[p])]
     unaudited_none = sum(
         1 for p, label in first.items() if label == NONE_LABEL and p not in second
     )
@@ -165,7 +154,7 @@ def build_report(
     by_stratum = agreement_by(strata, first, second)
     for stratum in sorted(set(strata.values())):
         members = [p for p, s in strata.items() if s == stratum]
-        events = sum(_is_event(first[p]) for p in members)
+        events = sum(is_event(first[p]) for p in members)
         skips = sum(first[p] == SKIP_LABEL for p in members)
         agree, total = by_stratum.get(stratum, (0, 0))
         lines.append(
@@ -196,7 +185,7 @@ def build_report(
         f"Scaled to the {noise['unaudited_none_rows']} unaudited `none` rows: "
         f"about {noise['expected_hidden_events']} hidden events "
         f"(CI {noise['expected_hidden_events_interval']}), against "
-        f"{sum(_is_event(v) for v in first.values())} Flash events in total.",
+        f"{sum(is_event(v) for v in first.values())} Flash events in total.",
     ]
 
     review = {p for p, a in first_ann.items() if a.get("requires_review")}
@@ -269,7 +258,7 @@ def main() -> None:
 
     reasons = json.loads(args.audit.read_text(encoding="utf-8"))["reasons"]
     lines, disagreements = build_report(
-        _jsonl(args.pool), _jsonl(args.first), _jsonl(args.second), reasons
+        read_jsonl(args.pool), read_jsonl(args.first), read_jsonl(args.second), reasons
     )
     args.output.write_text("\n".join(lines) + "\n", encoding="utf-8")
     args.output.with_name("audit_disagreements.jsonl").write_text(

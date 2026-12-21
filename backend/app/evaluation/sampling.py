@@ -30,7 +30,7 @@ from typing import Final
 import numpy as np
 
 from app.evaluation.gold import GoldSnippet
-from app.extraction.events import EVENT_TYPES, FilingEvent
+from app.extraction.events import FilingEvent
 
 #: Default seed. Fixed so a reported precision can be reproduced.
 DEFAULT_SEED: Final[int] = 20260119
@@ -246,11 +246,6 @@ def context_around(text: str, start: int, end: int, width: int = CONTEXT_CHARS) 
     left = max(0, start - width)
     right = min(len(text), end + width)
     return " ".join(text[left:right].split())
-
-
-def event_types_in_order() -> tuple[str, ...]:
-    """The event classes, in the canonical order."""
-    return EVENT_TYPES
 
 
 def from_filing_event(

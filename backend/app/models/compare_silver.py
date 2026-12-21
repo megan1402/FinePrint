@@ -51,6 +51,7 @@ from sklearn.metrics import average_precision_score
 
 from app.evaluation.gold import NONE_LABEL, SKIP_LABEL
 from app.evaluation.reserved import reserved_in
+from app.jsonl import read_jsonl
 from app.models.compare_binary import (
     MPS_LOW_WATERMARK,
     PRIMARY_THRESHOLD,
@@ -67,11 +68,11 @@ from app.models.compare_binary import (
     tfidf_fit_predict,
     transformer_fit_predict,
 )
-from app.models.consolidate import normalise
 from app.models.crossval import (
     DEFAULT_FOLDS,
     DEFAULT_MIN_POSITIVES,
     Fold,
+    _tokens,
     choose_fold_count,
     describe_folds,
     fold_assignments,
@@ -138,18 +139,10 @@ class Silver:
     audit_agreed: int
 
 
-def _read_jsonl(path: Path) -> list[dict[str, Any]]:
-    return [
-        json.loads(line)
-        for line in path.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
-
-
 def _labels(path: Path) -> dict[str, str]:
     return {
         row["passage_id"]: str(row["annotation"]["event_type"])
-        for row in _read_jsonl(path)
+        for row in read_jsonl(path)
     }
 
 
@@ -221,13 +214,9 @@ def eligible_gold(
     kept = [e for e in examples if e.canonical_id not in quarantine]
     accessions = {
         row["canonical_id"]: {a for a in row.get("accession_numbers", []) if a}
-        for row in _read_jsonl(dataset)
+        for row in read_jsonl(dataset)
     }
     return kept, accessions, len(examples) - len(kept)
-
-
-def _tokens(text: str) -> frozenset[str]:
-    return frozenset(normalise(text).split())
 
 
 def _jaccard(a: frozenset[str], b: frozenset[str]) -> float:
@@ -578,7 +567,7 @@ def main() -> None:  # noqa: C901 - a linear script
         args.dataset, load_quarantine(args.quarantine)
     )
     silver = load_silver(
-        _read_jsonl(args.pool), _labels(args.teacher), _labels(args.auditor)
+        read_jsonl(args.pool), _labels(args.teacher), _labels(args.auditor)
     )
     k = choose_fold_count(
         gold, max_folds=DEFAULT_FOLDS, min_positives=DEFAULT_MIN_POSITIVES

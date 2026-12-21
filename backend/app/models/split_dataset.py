@@ -36,6 +36,7 @@ import numpy as np
 from app.models.consolidate import (
     DEFAULT_OUTPUT_DIR,
     CanonicalSnippet,
+    _first_ticker,
     find_near_duplicates,
 )
 
@@ -106,7 +107,7 @@ def group_near_duplicates(
 
     by_ticker: dict[str, str] = {}
     for snippet in snippets:
-        ticker = _ticker_of(snippet)
+        ticker = _first_ticker(snippet)
         if ticker is None:
             continue
         if ticker in by_ticker:
@@ -126,14 +127,6 @@ def group_near_duplicates(
     return {
         member: min(members) for members in components.values() for member in members
     }
-
-
-def _ticker_of(snippet: CanonicalSnippet) -> str | None:
-    """The ticker of the first source record that has one."""
-    for record in snippet.sources:
-        if record.ticker:
-            return record.ticker
-    return None
 
 
 def split_grouped(
@@ -216,7 +209,7 @@ def write_split(split: Split, directory: Path) -> None:
                     "canonical_id": snippet.canonical_id,
                     "text": snippet.text,
                     "label": snippet.label,
-                    "ticker": _ticker_of(snippet),
+                    "ticker": _first_ticker(snippet),
                 },
                 ensure_ascii=False,
             )

@@ -30,7 +30,7 @@ enough positives to measure precision and recall at all.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Final
 
@@ -245,15 +245,6 @@ def leakage_report(
         "near_duplicate_threshold": near_duplicate_threshold,
         "similar_pairs": similar,
     }
-
-
-def iter_folds(
-    examples: Sequence[Example],
-    *,
-    folds: int = DEFAULT_FOLDS,
-) -> Iterator[Fold]:
-    """Yield the folds one at a time."""
-    yield from grouped_folds(examples, folds=folds)
 
 
 def describe_folds(folds: Sequence[Fold]) -> str:

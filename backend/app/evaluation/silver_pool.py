@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Final
 
 from app.evaluation.passages import split_passages
+from app.pipeline.passages import split_sections
 
 ROOT: Final[Path] = Path(__file__).resolve().parents[3]
 DEFAULT_OUTPUT: Final[Path] = ROOT / "data" / "silver" / "pool_v1.jsonl"
@@ -418,13 +419,6 @@ def read_candidates(
         keyword_strata=keyword_strata,
     )
     return meta, found
-
-
-def split_sections(text: str) -> list[tuple[str, str]]:
-    """Item sections when headings are found, else the whole document."""
-    from app.extraction.sections import as_sections
-
-    return [(section.key, section.text) for section in as_sections(text)]
 
 
 def gold_exclusions(dataset: Path) -> tuple[set[str], set[str]]:

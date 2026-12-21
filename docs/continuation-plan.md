@@ -46,7 +46,7 @@ framework were anticipated. None is needed for the MVP, and all stay deferred.
 | Filing → text → sections → passages | `extraction/html.py`, `sections.as_sections`, `evaluation/passages.split_passages`, `silver_pool` context logic | Done; needs a pipeline wrapper |
 | Event detection | `models/candidate.py` `Candidate.score()`, checkpoint `models/phase7/candidate/` | Frozen (§1.1) |
 | Historical-date rule, date parsing | `models/phase7.py` | Done |
-| Prices, forward and market-adjusted returns, anchoring on acceptance time | `ingestion/market.py`, `quant/returns.py`, `abnormal.py`, `event_study.attach_forward_returns` | Done; uses `Close`, which Yahoo already adjusts for splits (checked: NVDA 10-for-1, 2024-06-10) but not for dividends |
+| Prices, forward and market-adjusted returns, anchoring on acceptance time | `ingestion/market.py`, `quant/returns.py`, `quant/reactions.py`, `event_study.attach_forward_returns` | Done; uses `Close`, which Yahoo already adjusts for splits (checked: NVDA 10-for-1, 2024-06-10) but not for dividends |
 | Tests and CI gates | 914 offline tests, `make check` | Done |
 
 **Missing for the MVP:**
@@ -325,7 +325,7 @@ reported but not gated.
   reaction.
 - **Horizons:** 1, 3, 5 and 20 sessions.
 - **Market adjustment:** the stock's return minus SPY's over the same
-  sessions, on a shared calendar (`abnormal.py`).
+  sessions, on a shared calendar (`quant/reactions.py`).
 - **Missing data:** `n/a` when the window extends past the last price.
 - **Wording:** the site says "after the filing, the stock moved X% (Y%
   relative to SPY)". No causal claims.

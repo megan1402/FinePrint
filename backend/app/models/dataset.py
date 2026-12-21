@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from app.evaluation.gold import NONE_LABEL, SKIP_LABEL
-from app.models.consolidate import DEFAULT_OUTPUT_DIR, CanonicalSnippet
+from app.models.consolidate import DEFAULT_OUTPUT_DIR, CanonicalSnippet, _first_ticker
 from app.models.split_dataset import (
     DEFAULT_NEAR_DUPLICATE_THRESHOLD,
     _load_dataset,
@@ -190,16 +190,6 @@ def _provenance(path: Path) -> dict[str, dict[str, Any]]:
     return rows
 
 
-def _first_ticker(snippet: object) -> str | None:
-    """The ticker of the first source record that has one."""
-    sources = getattr(snippet, "sources", ())
-    for record in sources:
-        ticker = getattr(record, "ticker", None)
-        if ticker:
-            return str(ticker)
-    return None
-
-
 def class_counts(examples: Sequence[Example]) -> dict[str, int]:
     """Positive and negative counts, for reporting."""
     positives = sum(1 for example in examples if example.label == EVENT)
@@ -208,22 +198,3 @@ def class_counts(examples: Sequence[Example]) -> dict[str, int]:
         "event": positives,
         "none": len(examples) - positives,
     }
-
-
-def write_examples(examples: Sequence[Example], path: Path) -> None:
-    """Write examples as JSON Lines, for inspection."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    lines = [
-        json.dumps(
-            {
-                "canonical_id": example.canonical_id,
-                "text": example.text,
-                "label": example.label,
-                "group": example.group,
-                "ticker": example.ticker,
-            },
-            ensure_ascii=False,
-        )
-        for example in examples
-    ]
-    path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")

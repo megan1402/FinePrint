@@ -27,7 +27,7 @@ from typing import Final
 
 import pandas as pd
 
-from app.evaluation.gold import NONE_LABEL, SKIP_LABEL, GoldSnippet
+from app.evaluation.gold import SKIP_LABEL, GoldSnippet, is_event
 from app.evaluation.precision import wilson_interval
 
 #: Columns of :func:`per_class_table`.
@@ -143,9 +143,6 @@ def binary_table(
     pairs = _scored(snippets, predictions)
     if not pairs:
         raise ValueError("No scored snippets: check labels and predictions.")
-
-    def is_event(label: str) -> bool:
-        return label not in (NONE_LABEL, SKIP_LABEL)
 
     true_positives = sum(
         1 for label, pred in pairs if is_event(label) and is_event(pred)

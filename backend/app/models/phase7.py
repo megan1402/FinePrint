@@ -49,6 +49,7 @@ from typing import Any, Final
 
 import numpy as np
 
+from app.jsonl import read_jsonl
 from app.models.compare_binary import (
     MPS_LOW_WATERMARK,
     PRIMARY_THRESHOLD,
@@ -70,7 +71,6 @@ from app.models.compare_silver import (
     DEFAULT_POOL,
     DEFAULT_TEACHER,
     _labels,
-    _read_jsonl,
     eligible_gold,
     load_silver,
     paired_bootstrap,
@@ -415,7 +415,7 @@ def needs_review(path: Path) -> set[str]:
     """Passages whose teacher annotation set ``requires_review``."""
     return {
         row["passage_id"]
-        for row in _read_jsonl(path)
+        for row in read_jsonl(path)
         if row["annotation"].get("requires_review")
     }
 
@@ -509,7 +509,7 @@ def add_rule(
     """Add the historical-rule operating point to a finished experiment's
     ``oof.jsonl`` (``decision_rule``, ``score_rule``) and ``metrics.json``
     (``rule``). Idempotent; the model's own decisions are kept."""
-    rows = _read_jsonl(directory / "oof.jsonl")
+    rows = read_jsonl(directory / "oof.jsonl")
     texts = {e.canonical_id: e.text for e in gold}
     ruled = historical_override(rows, texts, facts)
     for row, (decision, score) in zip(rows, ruled, strict=True):
@@ -556,7 +556,7 @@ def prepare(args: argparse.Namespace) -> Setup:
     gold, gold_accessions, quarantined = eligible_gold(
         args.dataset, load_quarantine(args.quarantine)
     )
-    pool = _read_jsonl(args.pool)
+    pool = read_jsonl(args.pool)
     silver = load_silver(pool, _labels(args.teacher), _labels(args.auditor))
     k = choose_fold_count(
         gold, max_folds=DEFAULT_FOLDS, min_positives=DEFAULT_MIN_POSITIVES
@@ -817,7 +817,7 @@ def write_report(
     runs: dict[str, tuple[dict[str, Any], list[dict[str, Any]]]] = {}
     for path in sorted(directory.glob("*/metrics.json")):
         name = path.parent.name
-        oof = _read_jsonl(path.parent / "oof.jsonl")
+        oof = read_jsonl(path.parent / "oof.jsonl")
         runs[name] = (json.loads(path.read_text("utf-8")), oof)
     if not runs:
         raise SystemExit(f"No finished experiments in {directory}.")

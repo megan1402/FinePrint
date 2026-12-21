@@ -37,6 +37,7 @@ from sklearn.metrics import (
     roc_auc_score,
 )
 
+from app.jsonl import read_jsonl
 from app.models.compare_binary import (
     INNER_FOLDS,
     INNER_MIN_POSITIVES,
@@ -47,7 +48,6 @@ from app.models.compare_silver import (
     DEFAULT_AUDITOR,
     DEFAULT_GOLD_TEACHER,
     DEFAULT_POOL,
-    _read_jsonl,
     paired_bootstrap,
     teacher_reference,
 )
@@ -246,7 +246,7 @@ def calibrated_decisions(
 
 
 def _oof(directory: Path, name: str) -> list[dict[str, Any]]:
-    return _read_jsonl(directory / name / "oof.jsonl")
+    return read_jsonl(directory / name / "oof.jsonl")
 
 
 def analyse(

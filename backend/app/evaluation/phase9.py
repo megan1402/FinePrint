@@ -33,6 +33,7 @@ from app.annotation.prompt import PROMPT_VERSION
 from app.evaluation.gold import NONE_LABEL, SKIP_LABEL
 from app.evaluation.precision import wilson_interval
 from app.evaluation.reserved import is_reserved
+from app.jsonl import read_jsonl
 
 ROOT: Final[Path] = Path(__file__).resolve().parents[3]
 TEST_DIR: Final[Path] = ROOT / "data" / "test"
@@ -64,16 +65,7 @@ def teacher_path(model: str) -> Path:
 
 QUEUE_PATH: Final[Path] = PHASE9_DIR / "review_queue.jsonl"
 REVIEWED_PATH: Final[Path] = PHASE9_DIR / "reviewed.jsonl"
-PROGRESS_PATH: Final[Path] = PHASE9_DIR / "review_progress.json"
 REPORT_PATH: Final[Path] = PHASE9_DIR / "report.md"
-
-
-def read_jsonl(path: Path) -> list[dict[str, Any]]:
-    return [
-        json.loads(line)
-        for line in path.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
 
 
 def write_jsonl(path: Path, rows: Sequence[Mapping[str, Any]]) -> None:

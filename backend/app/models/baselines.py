@@ -20,7 +20,7 @@ compared on exactly those rows.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -148,10 +148,3 @@ def load_deepseek(
                 )
             )
     return predictions
-
-
-def score_all(
-    examples: Sequence[Example], scorer: Callable[[Example], float]
-) -> dict[str, float]:
-    """``canonical_id -> score`` for every example."""
-    return {example.canonical_id: scorer(example) for example in examples}

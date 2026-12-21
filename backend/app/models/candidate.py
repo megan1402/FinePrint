@@ -35,12 +35,12 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Final
 
+from app.jsonl import read_jsonl
 from app.models.compare_silver import (
     DEFAULT_AUDITOR,
     DEFAULT_POOL,
     DEFAULT_TEACHER,
     _labels,
-    _read_jsonl,
     load_silver,
 )
 from app.models.dataset import DEFAULT_DATASET_PATH, Example
@@ -135,7 +135,7 @@ def train_candidate(args: argparse.Namespace) -> Path:
     directory = args.output / args.labels
     spec = replace(spec_of(directory, args.spec), threshold_cv=False)
     setup = prepare(args)
-    pool = _read_jsonl(args.pool)
+    pool = read_jsonl(args.pool)
     silver = load_silver(pool, _labels(args.teacher), _labels(args.auditor))
     rows: list[Example] = [*setup.gold, *silver.examples]
     if spec.metadata:
@@ -285,9 +285,7 @@ def _peak_rss_mb() -> float:
 
 def benchmark(args: argparse.Namespace) -> dict[str, Any]:
     """Time and memory for ``--members`` members on silver-pool passages."""
-    passages = [
-        {"text": row["text"]} for row in _read_jsonl(args.pool)[: args.passages]
-    ]
+    passages = [{"text": row["text"]} for row in read_jsonl(args.pool)[: args.passages]]
     started = time.perf_counter()
     candidate = Candidate(args.candidate, device=args.device, members=args.members)
     loaded = time.perf_counter() - started
@@ -353,7 +351,7 @@ def main() -> None:
         if args.input is None or args.predictions is None:
             raise SystemExit("predict needs --input and --predictions.")
         refuse_test_paths(args.input, phase9=args.phase9)
-        passages = _read_jsonl(args.input)
+        passages = read_jsonl(args.input)
         results = Candidate(args.candidate, device=args.device).score(passages)
         with args.predictions.open("w", encoding="utf-8") as handle:
             for passage, result in zip(passages, results, strict=True):

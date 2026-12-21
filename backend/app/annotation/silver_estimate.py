@@ -12,11 +12,12 @@ Run ``python -m app.annotation.silver_estimate``.
 from __future__ import annotations
 
 import argparse
-import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
+
+from app.jsonl import read_jsonl
 
 ROOT: Final[Path] = Path(__file__).resolve().parents[3]
 DEFAULT_POOL: Final[Path] = ROOT / "data" / "silver" / "pool_v1.jsonl"
@@ -91,11 +92,7 @@ def main() -> None:
     args = parser.parse_args()
 
     usage_path = annotation_path(args.model).with_suffix(".usage.jsonl")
-    usage = [
-        json.loads(line)
-        for line in usage_path.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
+    usage = read_jsonl(usage_path)
     gold_rows = load_rows()
     base = measured(usage, rows=len(gold_rows))
 
@@ -104,11 +101,7 @@ def main() -> None:
     )
     gold_chars = sum(len(p.prompt.text) for p in gold_prompts) / len(gold_prompts)
 
-    pool = [
-        json.loads(line)
-        for line in args.pool.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
+    pool = read_jsonl(args.pool)
     pool_chars = sum(
         len(build_prompt(snippet, filing=filing).text)
         for snippet, filing in pool_inputs(pool)

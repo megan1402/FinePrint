@@ -95,9 +95,10 @@ class GoldSnippet:
                     f"{self.id}: unknown {name} {value!r}; expected one of {LABELS}."
                 )
 
-    @property
-    def is_labelled(self) -> bool:
-        return self.label is not None
+
+def is_event(label: str | None) -> bool:
+    """True for an event class; ``none``, ``skip`` and no label are not events."""
+    return label not in (None, NONE_LABEL, SKIP_LABEL)
 
 
 def load_gold(path: Path = DEFAULT_GOLD_PATH) -> list[GoldSnippet]:

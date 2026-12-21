@@ -261,37 +261,6 @@ def test_best_threshold_rejects_an_unknown_metric():
         metrics.best_threshold([1, 0], [0.6, 0.4], metric="nonsense")
 
 
-def test_confusion_matrix_shape():
-    matrix = metrics.confusion([1, 0], [0.9, 0.1])
-
-    assert matrix.shape == (2, 2)
-
-
-def test_summarise_folds_reports_mean_and_std():
-    results = [
-        metrics.evaluate([1, 0], [0.9, 0.1]),
-        metrics.evaluate([1, 0], [0.9, 0.1]),
-    ]
-
-    summary = metrics.summarise_folds(results, metric="f1")
-
-    assert summary.mean == pytest.approx(1.0)
-    assert summary.std == pytest.approx(0.0)
-
-
-def test_summarise_folds_std_is_zero_for_one_fold():
-    summary = metrics.summarise_folds(
-        [metrics.evaluate([1, 0], [0.9, 0.1])], metric="f1"
-    )
-
-    assert summary.std == 0.0
-
-
-def test_summarise_folds_rejects_an_empty_list():
-    with pytest.raises(ValueError, match="No fold results"):
-        metrics.summarise_folds([])
-
-
 def test_macro_f1_penalises_predicting_only_none():
     labels = [1, 1, 0, 0]
     probabilities = [0.1, 0.1, 0.1, 0.1]

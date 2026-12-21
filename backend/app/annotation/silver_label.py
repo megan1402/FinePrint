@@ -30,6 +30,7 @@ from typing import Any, Final
 from app.annotation.prompt import PROMPT_VERSION, FilingInfo, build_prompt
 from app.evaluation.gold import NONE_LABEL, SKIP_LABEL, GoldSnippet
 from app.evaluation.reserved import reserved_in
+from app.jsonl import read_jsonl
 
 ROOT: Final[Path] = Path(__file__).resolve().parents[3]
 DEFAULT_POOL: Final[Path] = ROOT / "data" / "silver" / "pool_v1.jsonl"
@@ -44,14 +45,6 @@ RARE_BELOW: Final[int] = 30
 def labels_path(model: str, prompt_version: str = PROMPT_VERSION) -> Path:
     """Where ``model``'s silver labels under ``prompt_version`` go."""
     return LABEL_DIR / f"{model}_{prompt_version}.jsonl"
-
-
-def read_jsonl(path: Path) -> list[dict[str, Any]]:
-    return [
-        json.loads(line)
-        for line in path.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
 
 
 def pool_inputs(

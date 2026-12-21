@@ -6,11 +6,8 @@
 #
 #   pip install -r backend/requirements-train.txt
 #
-# Pins match backend/requirements-ml.txt, which explains why torch is held at
-# 2.2.x and numpy below 2: the wheel index available here tops out at torch
-# 2.2.2, and torch 2.2 was built against the numpy 1.x C ABI.
+# The torch, transformers and numpy pins live in requirements-ml.txt, which also
+# explains them.
 
-torch>=2.2,<2.3
-transformers>=4.40,<5
-numpy<2
+-r requirements-ml.txt
 scikit-learn>=1.4

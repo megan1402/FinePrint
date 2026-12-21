@@ -153,32 +153,6 @@ _DIVESTITURE_EVENT_RE = re.compile(
     re.IGNORECASE,
 )
 
-_MANAGEMENT_EVENT_RE = re.compile(
-    r"\b(?:"
-    r"(?:chief|senior vice president|vice president|president|director|officer)"
-    r"[^.]{0,60}\b(?:resigned|retired|was appointed|has been appointed)\b"
-    r"|(?:resigned|retired)\s+(?:as|from|effective)\b"
-    r"|appointed\s+(?:[A-Z][\w.&'-]*\s+){1,3}as\b"
-    r")",
-    re.IGNORECASE,
-)
-
-#: A management change names a person or a role. "we retired shares" is a
-#: buyback, not a resignation, so the bare verb is not enough.
-_MANAGEMENT_PERSON_RE = re.compile(
-    r"\b(?:"
-    r"(?:chief executive officer|chief financial officer|chief operating officer"
-    r"|chief accounting officer|general counsel|president|vice president"
-    r"|director|officer|CEO|CFO|COO)\b[^.]{0,80}"
-    r"\b(?:resigned|retired|stepped down|was appointed|has been appointed)\b"
-    r"|(?:resigned|retired|stepped down)\s+(?:as|from)\s+(?:the\s+)?"
-    r"(?:chief|president|vice president|director|officer|CEO|CFO|COO)\b"
-    r"|appointed\s+(?:[A-Z][\w.&'-]*\s+){1,3}as\s+(?:chief|president|vice president"
-    r"|director|officer|CEO|CFO|COO)\b"
-    r")",
-    re.IGNORECASE,
-)
-
 #: A management change names a person or a role. "we retired shares" is a
 #: buyback, not a resignation, so the bare verb is not enough.
 _MANAGEMENT_PERSON_RE = re.compile(
@@ -203,11 +177,6 @@ _RESTRUCTURING_EVENT_RE = re.compile(
     r"|(?:eliminat|reduc)\w*\s+(?:approximately\s+)?[\d,]+\s+(?:positions|employees|jobs)"
     r")",
     re.IGNORECASE,
-)
-
-#: Event types whose rules must pass the subject-and-object test.
-STRUCTURED_EVENT_TYPES: Final[frozenset[str]] = frozenset(
-    {"acquisition", "divestiture", "management_change", "restructuring"}
 )
 
 #: A reported legal event names an action and a counterparty or outcome.
@@ -279,7 +248,7 @@ def is_accounting_noise(evidence: str, sentence: str = "") -> bool:
 def has_event_structure(event_type: str, sentence: str) -> bool:
     """True when ``sentence`` contains a subject-and-object event phrase.
 
-    Applies to :data:`STRUCTURED_EVENT_TYPES`; guidance and earnings classes
+    Applies to the types in ``_STRUCTURED_PATTERNS``; guidance and earnings classes
     keep their original rules, because their vocabulary is already specific
     ("guidance", "consensus").
     """

@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from app.annotation.schema import NONE_LABEL, SKIP_LABEL
+from app.evaluation.gold import is_event
 from app.models.rubric_review import (
     DEFAULT_DATASET,
     DEFAULT_INDEX,
@@ -55,11 +56,6 @@ DEFAULT_SAMPLE_EVENTS: Final[int] = 10
 DEFAULT_SAMPLE_NONE: Final[int] = 10
 
 HISTORICAL_TAG: Final[str] = "historical_restatement"
-
-
-def is_event(label: str) -> bool:
-    """True for an event class; ``none`` and ``skip`` are not events."""
-    return label not in (NONE_LABEL, SKIP_LABEL)
 
 
 @dataclass(frozen=True)

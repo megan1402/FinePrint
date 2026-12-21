@@ -21,9 +21,8 @@ number in a document is easier to reason about than one in a terminal.
 from __future__ import annotations
 
 import argparse
-import json
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
@@ -173,24 +172,6 @@ def pooled(predictions: Sequence[Prediction]) -> dict[str, float]:
         "recall_low": recall_low,
         "recall_high": recall_high,
     }
-
-
-def attach_sidecar(snippets: Sequence[GoldSnippet], path: Path) -> list[GoldSnippet]:
-    """Fill ``detected_type`` from a sidecar file, for the passage sample."""
-    sidecar = path.with_suffix(".detected.json")
-    if not sidecar.exists():
-        return list(snippets)
-
-    answers: dict[str, list[str]] = json.loads(sidecar.read_text(encoding="utf-8"))
-    return [
-        replace(
-            snippet,
-            detected_type=",".join(answers[snippet.id])
-            if answers.get(snippet.id)
-            else None,
-        )
-        for snippet in snippets
-    ]
 
 
 def main() -> None:

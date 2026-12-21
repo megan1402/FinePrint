@@ -41,7 +41,8 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Final
 
-from app.evaluation.gold import NONE_LABEL, SKIP_LABEL
+from app.evaluation.gold import is_event
+from app.jsonl import read_jsonl
 
 ROOT: Final[Path] = Path(__file__).resolve().parents[3]
 PHASE6: Final[Path] = ROOT / "data" / "models" / "phase6"
@@ -76,18 +77,6 @@ EVENT_WORDS: Final[re.Pattern[str]] = re.compile(
 )
 
 
-def _jsonl(path: Path) -> list[dict[str, Any]]:
-    return [
-        json.loads(line)
-        for line in path.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
-
-
-def _is_event(label: str | None) -> bool:
-    return label is not None and label not in (NONE_LABEL, SKIP_LABEL)
-
-
 def cause(
     *,
     gold_label: str,
@@ -100,18 +89,18 @@ def cause(
 
     ``teacher`` and ``train_counts`` are ``None`` when the model is a teacher
     itself (no comparison with itself, no training data)."""
-    gold_event = _is_event(gold_label)
+    gold_event = is_event(gold_label)
     if int(gold_event) == predicted:
         return None
     if gold_event:
-        if teacher is not None and not _is_event(teacher):
+        if teacher is not None and not is_event(teacher):
             return "teacher_also_missed"
         if train_counts is not None and train_counts.get(gold_label, 0) < RARE_TRAIN:
             return "rare_class"
         if len(text) > TRUNCATION_CHARS:
             return "truncated"
         return "model_miss"
-    if teacher is not None and _is_event(teacher):
+    if teacher is not None and is_event(teacher):
         return "teacher_also_flags"
     if HEDGE.search(text):
         return "hedged_or_historical"
@@ -167,9 +156,9 @@ def analyse(
     ``predictions`` maps a model name (``model/regime`` or a teacher) to its
     0/1 decision per row.
     """
-    labels = [int(_is_event(str(r["reviewed_label"]))) for r in rows]
+    labels = [int(is_event(str(r["reviewed_label"]))) for r in rows]
     gold_classes = sorted(
-        {str(r["reviewed_label"]) for r in rows if _is_event(str(r["reviewed_label"]))}
+        {str(r["reviewed_label"]) for r in rows if is_event(str(r["reviewed_label"]))}
     )
     lines = [
         "# Phase 6 — errors by event type and likely cause",
@@ -230,7 +219,7 @@ def analyse(
                 {
                     "model": name,
                     "canonical_id": r["canonical_id"],
-                    "kind": "FN" if _is_event(str(r["reviewed_label"])) else "FP",
+                    "kind": "FN" if is_event(str(r["reviewed_label"])) else "FP",
                     "gold_label": r["reviewed_label"],
                     "teacher": teacher.get(r["canonical_id"]),
                     "cause": why,
@@ -275,7 +264,7 @@ def analyse(
             r = by_id[cid]
             text = str(r["text"]).replace("|", "/").replace("\n", " ")
             text = text if len(text) <= 200 else text[:197] + "..."
-            kind = "FN" if _is_event(str(r["reviewed_label"])) else "FP"
+            kind = "FN" if is_event(str(r["reviewed_label"])) else "FP"
             lines.append(
                 f"| {kind} | {r['reviewed_label']} | {teacher.get(cid)} | "
                 f"{r.get('ticker')} | {text} |"
@@ -289,8 +278,8 @@ def main() -> None:
     parser.add_argument("--dataset", type=Path, default=DEFAULT_DATASET)
     args = parser.parse_args()
 
-    folds = {r["canonical_id"]: r for r in _jsonl(args.phase6 / "folds.jsonl")}
-    texts = {r["canonical_id"]: r for r in _jsonl(args.dataset)}
+    folds = {r["canonical_id"]: r for r in read_jsonl(args.phase6 / "folds.jsonl")}
+    texts = {r["canonical_id"]: r for r in read_jsonl(args.dataset)}
     rows = [{**fold_row, "text": texts[cid]["text"]} for cid, fold_row in folds.items()]
     predictions: dict[str, dict[str, int]] = {}
     for path in sorted((args.phase6 / "runs").glob("*.json")):
@@ -305,15 +294,15 @@ def main() -> None:
         if path.exists():
             answers[name] = {
                 r["passage_id"]: str(r["annotation"]["event_type"])
-                for r in _jsonl(path)
+                for r in read_jsonl(path)
             }
             if set(answers[name]) >= set(folds):
                 predictions[name] = {
-                    cid: int(_is_event(answers[name][cid])) for cid in folds
+                    cid: int(is_event(answers[name][cid])) for cid in folds
                 }
     silver = {
         r["passage_id"]: str(r["annotation"]["event_type"])
-        for r in _jsonl(DEFAULT_SILVER_TEACHER)
+        for r in read_jsonl(DEFAULT_SILVER_TEACHER)
     }
     lines, records = analyse(
         rows, predictions, answers.get("deepseek-flash", {}), silver

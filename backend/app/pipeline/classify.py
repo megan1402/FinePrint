@@ -29,20 +29,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Final
 
+from app.extraction.events import EVENT_TYPES
+
 UNCLASSIFIED: Final[str] = "unclassified"
 VERSION: Final[str] = "rules-2"
-
-EVENT_TYPES: Final[tuple[str, ...]] = (
-    "guidance_raise",
-    "guidance_cut",
-    "earnings_beat",
-    "earnings_miss",
-    "acquisition",
-    "divestiture",
-    "management_change",
-    "restructuring",
-    "legal_or_regulatory",
-)
 
 _I = re.IGNORECASE
 
